@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Runtime data and logs (written by the harness while it runs)
+var/
+*.db
+
+# Secrets — never commit
+.env
+secrets/
+
+# Local Claude Code settings
+.claude/settings.local.json
+
+# Downloaded tools
+bin/
