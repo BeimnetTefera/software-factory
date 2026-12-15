@@ -119,5 +119,8 @@
 - Bug found by the fake shift: `event(kind, ..., kind=...)` name clash → renamed to `what`.
 - Result: 14/14 checks pass, 4 runs in a row (incl. two copies of r-18 at the same instant → cooked once; 14 requests during the v1→v2 switch, none lost, none went back to v1).
 - Not yet tested: a slow app (deferred answer), an app that crashes, restarting the harness mid-shift, the real Sim Hours field names.
-**Next experiment:** register in Sim Hours and run the contract check (blocked) → meanwhile: our own fake Sim Hours
+- (User) "same model working and judging is not right, but no concrete reason". Reasons given *(Claude's explanation, not yet checked back)*: same misreading in code and check ($150 "up to"), same blind spots for attacks, self-preference of AI judges, gaming visible tests. Limit: different model ≠ proof → mutation + mold.
+- (User) Use free APIs everywhere for now.
+- Architecture page (built + builder design): https://claude.ai/artifact/NvjSz32XLcH4UDhDbR5C7Y · DESIGN.md v1
+**Next experiment:** `llm.py` + one working free-API call, then the builder writes a refund app from a hand-written mold
 **Standup (2–3 sentences):** —
