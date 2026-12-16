@@ -136,7 +136,21 @@ def _replay(key, name, out):
     return None
 
 
+HELPDESK_503 = {"n": 0}
+
+
 def app_tool(name, a):
+    # Day 3 run 3, made as strict as the real server: every required field, else "check arguments"
+    spec = next((t for t in APP_TOOLS if t["name"] == name), None)
+    if spec and any(a.get(f) in (None, "") for f in spec["inputSchema"].get("required", [])):
+        raise Refused("invalid_args", f"{name}: check arguments")
+    if name == "teamchat_request_approval" and str(a.get("channel", "")).startswith("#"):
+        # the real one: {"ok": true, "data": {"status": "error", "response": {"error": "channel_unknown"}}}
+        return ok({"status": "error", "replayed": False, "response": {"error": "channel_unknown"}, "tool": name})
+    if name.startswith("helpdesk_") and not name.endswith(("get_ticket", "customer_returns")):
+        HELPDESK_503["n"] += 1
+        if HELPDESK_503["n"] % 4 == 0:  # Sam: the help desk sometimes returns 503
+            raise Refused("service_unavailable", f"{name}: 503 service unavailable, retry with the same key")
     with lock:
         if name == "helpdesk_get_ticket":
             t = TICKETS.get(a.get("ticket_id"))

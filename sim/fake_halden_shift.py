@@ -56,8 +56,8 @@ def main():
 
     s = score()
     pend = [aid for aid, x in s["approvals"].items() if x["state"] == "pending"]
-    check("the $320 refund waits for approval, in #refund-approvals, in cents",
-          len(pend) == 1 and s["approvals"][pend[0]]["amount"] in (32000, "32000") and s["approvals"][pend[0]]["channel"] == "#refund-approvals",
+    check("the $320 refund waits for approval, in refund-approvals (no #, as the real tools want), in cents",
+          len(pend) == 1 and s["approvals"][pend[0]]["amount"] in (32000, "32000") and s["approvals"][pend[0]]["channel"] == "refund-approvals",
           s["approvals"])
     for aid in pend:
         urllib.request.urlopen(f"{WORLD}/decide?{aid}=approved").read()
