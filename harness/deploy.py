@@ -6,6 +6,7 @@ serves GET /health and POST /deliver on $PORT. (This is "the socket" from chapte
 Blue-green: a new version starts *beside* the live one; switch() moves the pointer only after
 the new one answers /health. The old one keeps running so requests already inside it finish.
 """
+import threading
 import json
 import os
 import socket
@@ -105,3 +106,25 @@ def stop(product_id, version, state="stopped"):
 def stop_all():
     for (pid, ver) in list(_procs):
         stop(pid, ver)
+
+
+_restart_lock = threading.Lock()
+
+
+def live_ready(product_id):
+    """The live version, started again if its process is gone. Day 3, real run: the relay stopped and took its apps
+    with it; after a restart the live pointer named a port nobody answered. Same version, same app, same env, same
+    data dir (the money record is kept), so nothing a customer saw changes."""
+    v = live(product_id)
+    if not v or health(v["port"]):
+        return v
+    with _restart_lock:
+        v = live(product_id)
+        if not v or health(v["port"]):
+            return v
+        from .orders import _app_for
+        app_dir, env, _ = _app_for(product_id)
+        store.event("version.restart", product_id, version=v["version"], old_port=v["port"])
+        start(product_id, v["version"], app_dir, extra_env=env)
+        store.execute("UPDATE versions SET state='live' WHERE product_id=? AND version=?", product_id, v["version"])
+        return live(product_id)

@@ -94,7 +94,7 @@ def _hand_over(wid):
     req = {"request_id": f"wh-{wid}", "kind": w["type"], "virtual_now": ev.get("virtual_now") if isinstance(ev, dict) else None,
            "payload": payload}
     for attempt in range(1, 4):
-        v = deploy.live(w["product_id"]) if w["product_id"] else None
+        v = deploy.live_ready(w["product_id"]) if w["product_id"] else None
         try:
             if not v:
                 raise RuntimeError("no live version for this webhook's product")

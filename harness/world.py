@@ -38,9 +38,21 @@ def log(what, **data):
         f.write(json.dumps({"ts": time.time(), "what": what, **mask(data)}, default=str) + "\n")
 
 
+READ_NOUNS = re.compile(r"(returns|history)$", re.I)
+
+
 def is_lookup(name):
-    """A tool discovery may call on its own: its name starts like a read and contains no changing verb."""
-    return bool(LOOKUP.match(name)) and not CHANGES.search(name.replace("read", ""))
+    """A tool discovery may call on its own: its name starts like a read and contains no changing verb.
+    Day 3, real run: tools carry a component prefix (helpdesk_get_ticket, payments_get_order). The prefix is not
+    the verb, and "payments" is not a payment: judge the part after it."""
+    if LOOKUP.match(name):
+        return not CHANGES.search(name.replace("read", ""))
+    if "_" not in name:
+        return False
+    rest = name.split("_", 1)[1]
+    if CHANGES.search(rest.replace("read", "")):
+        return False
+    return bool(LOOKUP.match(rest)) or bool(READ_NOUNS.search(rest))
 
 
 def pick_field(schema, candidates):

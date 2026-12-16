@@ -173,7 +173,8 @@ def main():
             w1 = put("webhook", None, None, run, extra={"event": ev})
             w2 = put("webhook", None, ev, run)   # a second copy, in the other likely shape
             r1, r2 = out(reply(w1)), out(reply(w2))
-            check("webhook copy 2 stopped as a duplicate", r2.get("duplicate") and not r1.get("duplicate"), (r1, r2))
+            # the relay works items in parallel: either copy may arrive first; exactly one is stopped
+            check("one webhook copy stopped as a duplicate", bool(r1.get("duplicate")) != bool(r2.get("duplicate")), (r1, r2))
         time.sleep(4)
 
         ch = f"chg-{uuid.uuid4().hex[:8]}"

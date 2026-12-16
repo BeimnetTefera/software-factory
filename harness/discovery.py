@@ -17,6 +17,7 @@ Records:
 Try it:  python3 experiments/fake_world.py   then   python3 -m harness.discovery --fake
 """
 import json
+import re
 import time
 from pathlib import Path
 
@@ -25,7 +26,7 @@ from .llm import data_block
 from .world import World, is_lookup
 
 MAX_QUESTIONS = 50   # the world allows 60; keep 10 for after the change order (Day 3: 40 sometimes left facts unfound)
-MAX_LOOKS = 12
+MAX_LOOKS = 24   # Day 3 real run: policy pages (list + one read each) were never read
 FIRST_ROUND = 20     # questions planned in one go, covering every topic
 FOLLOW_UPS = 10      # per follow-up round
 FOLLOW_UP_ROUNDS = 3
@@ -131,6 +132,7 @@ class Discovery:
                 break
             for l in todo[: MAX_LOOKS - self.looks]:
                 self.look(l.get("tool", ""), l.get("args") or {}, l.get("why"))
+        self.read_all_pages()
         # 2. one full round of questions, then follow-up rounds
         for rnd, size in enumerate([FIRST_ROUND] + [FOLLOW_UPS] * FOLLOW_UP_ROUNDS):
             left = MAX_QUESTIONS - self.asked
@@ -160,6 +162,41 @@ class Discovery:
             out = {"error": str(err)[:300]}
         self.record({"id": f"L{self.looks}", "kind": "look", "tool": tool, "args": args, "out": out, "why": why})
 
+    def read_all_pages(self, most=12):
+        """Plain code: for a list tool with a matching read tool (policy_list -> policy_read(page_id)), read EVERY
+        listed page. Day 3 real run: policy pages were never read; the model planned other looks."""
+        tools = self.world.tools()
+        for lname in list(tools):
+            if not (is_lookup(lname) and lname.endswith("list")):
+                continue
+            base = lname[:-4]
+            reader = next((n for n in tools if n != lname and n.startswith(base) and re.search(r"(read|get)$", n) and is_lookup(n)), None)
+            schema = tools.get(reader, {}).get("inputSchema", {}) if reader else {}
+            req = schema.get("required") or list(schema.get("properties", {}))
+            if not reader or len(req) != 1:
+                continue
+            field = req[0]
+            listed = [it for it in self.items if it["kind"] == "look" and it.get("tool") == lname and "error" not in str(it.get("out"))[:40]]
+            if not listed:
+                self.look(lname, {}, "plain code: list every page")
+                listed = [self.items[-1]]
+            ids = []
+            def walk(o):
+                if isinstance(o, dict):
+                    for k, v in o.items():
+                        if k in ("id", field, "page_id", "slug") and isinstance(v, (str, int)) and not isinstance(v, bool):
+                            ids.append(v)
+                        else:
+                            walk(v)
+                elif isinstance(o, list):
+                    for x in o:
+                        walk(x)
+            walk(listed[-1].get("out"))
+            done = {json.dumps(it.get("args"), sort_keys=True) for it in self.items if it.get("tool") == reader}
+            for i in list(dict.fromkeys(ids))[:most]:
+                if json.dumps({field: i}, sort_keys=True) not in done and self.looks < MAX_LOOKS + most:
+                    self.look(reader, {field: i}, "plain code: read every listed page")
+
     def people(self):
         """Person ids seen in what we looked at: any list of objects with an id and a name or role."""
         ids = []
@@ -176,6 +213,18 @@ class Discovery:
             if it["kind"] == "look":
                 walk(it.get("out"))
         return list(dict.fromkeys(ids))
+
+    def real_id(self, person):
+        """Day 3, real run: the model wrote "rosa_mendes" (from the name Rosa Mendes); the id is "rosa". 18 of 50
+        questions were refused as persona_unknown. Map a guess to the one known id it starts with or contains."""
+        ids, p = self.people(), str(person).lower().strip()
+        if not ids:
+            return person
+        exact = [i for i in ids if i.lower() == p]
+        if exact:
+            return exact[0]
+        hits = [i for i in ids if p.startswith(i.lower()) or i.lower() in p or p.split("_")[0].split(" ")[0] == i.lower().split("_")[0]]
+        return hits[0] if len(hits) == 1 else person
 
     def ask_around(self, person, question, topic, max_others=2):
         """No answer from this person: the fact may belong to someone else. Plain code asks the same question to
@@ -197,6 +246,7 @@ class Discovery:
                 old = set(_norm(it["question"]).split())
                 if words and len(words & old) / len(words | old) > 0.75:
                     return False  # near-duplicate (Day 3: Q6-Q8 were the same question three times)
+        person = self.real_id(person)
         self.asked += 1
         try:
             answer = self.world.ask(person, question)

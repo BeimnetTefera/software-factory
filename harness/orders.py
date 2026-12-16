@@ -178,8 +178,15 @@ def tell_world(o, names, release, tries=3):
                  "virtual_now": o.get("virtual_now"), "live_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         schema = w.tools()[name].get("inputSchema", {})
         args = {}
-        for prop in schema.get("properties", {}):
+        for prop, ps in schema.get("properties", {}).items():
             pl = prop.lower()
+            ref = (ps.get("$ref") or "").split("/")[-1]
+            sub = schema.get("$defs", {}).get(ref) if ref else (ps if ps.get("type") == "object" else None)
+            if sub and sub.get("properties"):
+                # Day 3, real run: mark_build_complete's "release" is an OBJECT {product_id, version, notes, ...};
+                # we sent "v1" and got "check release". Fill an object field from its own field names, no nulls.
+                args[prop] = {k: known[k] for k in sub["properties"] if known.get(k) is not None}
+                continue
             value = known.get(pl) if pl in known else next((v for k, v in known.items() if k in pl or pl in k), None)
             if value is not None:
                 args[prop] = value

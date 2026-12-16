@@ -46,7 +46,7 @@ def deliver(args):
 
     def work():
         try:
-            v = deploy.live(product_id)
+            v = deploy.live_ready(product_id)
             if not v:
                 raise RuntimeError("no live version")
             box["version"] = v["version"]
