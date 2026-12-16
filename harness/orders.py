@@ -28,7 +28,11 @@ def submit_order(args):
     kind = args.get("kind", "new_product")
     if kind == "change":
         product_id = args.get("product_id")
-        if not product_id or not store.get_product(product_id):
+        # Day 3: a change can arrive while the product's first build is still running (the product row is only
+        # written when that build starts). An accepted new-product order for it is enough: the change waits in line.
+        known = product_id and (store.get_product(product_id) or store.row(
+            "SELECT 1 FROM orders WHERE product_id=? AND kind!='change' AND state!='failed'", product_id))
+        if not known:
             return {"accepted": False, "product_id": product_id, "message": "change for an unknown product"}
     else:
         product_id = _slug(args.get("client_name") or "product") + "-" + order_id[-6:]
@@ -56,7 +60,38 @@ def order_status(args):
     return {k: v for k, v in out.items() if v is not None}
 
 
+_locks, _locks_guard = {}, threading.Lock()
+
+
+def _lock(pid):
+    with _locks_guard:
+        return _locks.setdefault(pid, threading.Lock())
+
+
+def _next_version(pid):
+    """One more than the highest version EVER started for this product (live, failed or stopped), so two builds
+    can never pick the same number."""
+    vs = [int(r["version"].lstrip("v")) for r in store.rows("SELECT version FROM versions WHERE product_id=?", pid)
+          if r["version"].lstrip("v").isdigit()]
+    return max(vs + [0]) + 1
+
+
 def _build(order_id):
+    """Builds for one product wait in line: a change that arrives mid-build is built right after, with every change
+    so far. Different products still build side by side."""
+    o = store.get_order(order_id)
+    lock = _lock(o["product_id"])
+    if not lock.acquire(blocking=False):
+        store.set_order(order_id, state="queued", stage="queued", note="waiting for the build in progress to finish")
+        store.event("order.queued", o["product_id"], order_id=order_id)
+        lock.acquire()
+    try:
+        _build_one(order_id)
+    finally:
+        lock.release()
+
+
+def _build_one(order_id):
     from . import change
     o = store.get_order(order_id)
     pid = o["product_id"]
@@ -64,8 +99,10 @@ def _build(order_id):
     try:
         if is_change:
             p = store.get_product(pid)
+            if not p:
+                raise RuntimeError("the product's first build failed before it was registered; nothing to change")
             old = p["live_version"]
-            n = int((old or "v0").lstrip("v")) + 1
+            n = _next_version(pid)
             change.log(pid, order_id, "received", text=(o.get("request_text") or "")[:300], live=old)
             store.set_order(order_id, state="building", stage="analyse", note="reading the change order")
             got = change.understand(o)
@@ -73,7 +110,7 @@ def _build(order_id):
                        approval_limit=got.get("approval_limit"), how=got["how"], unclear=got.get("unclear"))
         else:
             store.add_product(pid, o["run_id"], o["client_name"], store.unj(o["world"]))
-            n, old = 1, None
+            n, old = _next_version(pid), None
         version = f"v{n}"
         if not is_change:
             _discover(o)
