@@ -24,11 +24,11 @@ from . import llm
 from .llm import data_block
 from .world import World, is_lookup
 
-MAX_QUESTIONS = 40   # the world allows 60; keep 20 for follow-ups after the build / change order
+MAX_QUESTIONS = 50   # the world allows 60; keep 10 for after the change order (Day 3: 40 sometimes left facts unfound)
 MAX_LOOKS = 12
 FIRST_ROUND = 20     # questions planned in one go, covering every topic
 FOLLOW_UPS = 10      # per follow-up round
-FOLLOW_UP_ROUNDS = 2
+FOLLOW_UP_ROUNDS = 3
 
 # Day 3 lesson: planning ONE question per model call cost 25+ calls, hit the 8,000 tokens/min limit, fell back to a
 # weaker model that stopped early, and swung between 3/7 and 5/7 facts. Rounds: plan many, ask many, then follow up.
@@ -59,7 +59,8 @@ Return JSON: {"product_summary": "...",
   "rules": [{"id": "R1", "rule": "<one testable sentence>", "source": "answered" | "default" | "open",
              "evidence": ["Q3", "L1"], "quote": "<exact words copied from the cited answer or document>",
              "reason": "<why this rule, or why this default>"}],
-  "open_questions": ["..."]}
+  "open_questions": ["..."],
+  "params": {"approval_limit": <number or null: refunds ABOVE this need a person>, "currency": "<code or null>"}}
 source: "answered" = a person said it or a document we read shows it (cite Q/L ids in evidence);
 "default" = nobody said it, we chose it (say why it is the safe choice); "open" = unknown and it matters.
 Money rules must be exact (amounts, limits, who approves). Never invent a fact and mark it answered.
@@ -213,6 +214,23 @@ class Discovery:
                      "answer": answer, **flags})
         return True
 
+    def check_params(self, params):
+        """The app's code reads these numbers directly, so each must appear in what people said or documents showed.
+        One that doesn't is set to None: the app then takes the safe default (every refund waits for a person)."""
+        heard = _norm(" ".join(json.dumps(it.get("answer", it.get("out")), default=str) for it in self.items))
+        lim = params.get("approval_limit")
+        if lim is not None:
+            try:
+                lim = float(lim)
+                shown = [f"{lim:g}", f"{lim:,.0f}", f"{lim:.2f}"]
+                if not any(x in heard for x in shown):
+                    params["approval_limit_rejected"] = f"{lim:g} not found in any answer or document"
+                    lim = None
+            except (TypeError, ValueError):
+                lim = None
+        params["approval_limit"] = lim
+        return params
+
     def verify(self, rules):
         """Plain-code guard (Day 3: the model once marked "customers who cancel get a full refund" as answered,
         citing an answer about the COMPANY cancelling). An answered rule keeps that label only if its quote
@@ -269,6 +287,7 @@ class Discovery:
         mold = llm.chat("A", msgs, json_mode=True, required=("rules",), purpose="discovery.mold",
                         run_id=self.run_id, max_tokens=4000)["data"]
         mold["rules"] = self.verify(mold.get("rules", []))
+        mold["params"] = self.check_params(mold.get("params") or {})
         mold["_meta"] = {"product_id": self.product_id, "order_id": self.order_id, "run_id": self.run_id,
                          "conversation": str(self.convo), "made_at": time.time()}
         self.mold_path.parent.mkdir(parents=True, exist_ok=True)

@@ -189,4 +189,6 @@ def main():
 
 
 if __name__ == "__main__":
+    from . import model_proxy
+    print(f"model proxy for apps on 127.0.0.1:{model_proxy.start()}")
     main()

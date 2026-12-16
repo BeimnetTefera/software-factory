@@ -11,7 +11,9 @@ from pathlib import Path
 
 from . import deploy, store
 
-FAKE_APP = Path(__file__).resolve().parent.parent / "apps" / "fake"
+ROOT = Path(__file__).resolve().parent.parent
+FAKE_APP = ROOT / "apps" / "fake"
+REFUND_APP = ROOT / "apps" / "refund"  # interim: hand-written with Claude; the builder will write this from Thursday
 
 
 def submit_order(args):
@@ -63,17 +65,31 @@ def _build(order_id):
         version = f"v{n}"
         if o["kind"] != "change":
             _discover(o)
-        store.set_order(order_id, state="building", stage="implement", note="stand-in: using the fake app")
+        app_dir, env, notes = _app_for(pid)
+        store.set_order(order_id, state="building", stage="implement", note=notes)
         store.set_order(order_id, state="deploying", stage="deploy", note=f"starting {version} beside the live one")
-        deploy.start(pid, version, FAKE_APP)
+        deploy.start(pid, version, app_dir, extra_env=env)
         deploy.switch(pid, version)
-        release = {"product_id": pid, "version": version, "repo_url": None, "commit_sha": None,
-                   "notes": "stand-in fake app"}
+        release = {"product_id": pid, "version": version, "repo_url": None, "commit_sha": None, "notes": notes}
         store.set_order(order_id, state="live", stage="live", note=f"{version} is live", release=release)
         store.event("order.live", pid, order_id=order_id, version=version)
     except Exception as e:
         store.set_order(order_id, state="failed", stage="error", note=str(e))
         store.event("order.failed", pid, order_id=order_id, error=traceback.format_exc())
+
+
+def _app_for(product_id):
+    """Which app to run, with what. The refund app needs a real world and a mold; otherwise the stand-in."""
+    from . import model_proxy
+    p = store.get_product(product_id)
+    world = store.unj(p["world"]) or {}
+    mold = Path("var/products") / product_id / "mold.json"
+    if not str(world.get("mcp_url", "")).startswith("http") or not world.get("app_token"):
+        return FAKE_APP, {}, "stand-in fake app (no real world address)"
+    env = {"WORLD_URL": world["mcp_url"], "APP_TOKEN": world["app_token"], "MOLD_PATH": str(mold.resolve()),
+           "MODEL_PROXY_URL": f"http://127.0.0.1:{model_proxy.PORT}/chat", "PYTHONPATH": str(ROOT)}
+    note = "refund app (interim, hand-written)" + ("" if mold.exists() else ", NO mold: every refund waits for a person")
+    return REFUND_APP, env, note
 
 
 def _discover(o):
