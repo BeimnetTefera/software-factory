@@ -44,16 +44,28 @@ def _routes(role):
     if e("SIMHOURS_MODEL_OPENAI_BASE_URL"):
         model = e("SIMHOURS_MODEL_" + role) or e("MODEL_" + role)
         return [("simhours", e("SIMHOURS_MODEL_OPENAI_BASE_URL"), e("SIMHOURS_MODEL_API_KEY"), model)]
-    groq = (e("GROQ_BASE_URL", "https://api.groq.com/openai/v1"), e("GROQ_API_KEY"))
+    groq_url = e("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
+    # Day 3: each Groq key has its own 100 requests/day per model. GROQ_API_KEY, GROQ_API_KEY_2 ... _6: every key
+    # that is filled in becomes its own route ("groq", "groq2", ...), tried in turn. Empty ones are ignored.
+    groq_keys = [(f"groq{'' if i == 1 else i}", e("GROQ_API_KEY" if i == 1 else f"GROQ_API_KEY_{i}"))
+                 for i in range(1, 7)]
+    groq_keys = [(name, k) for name, k in groq_keys if k]
     gem = (e("GEMINI_BASE_URL"), e("GEMINI_API_KEY"))
+    groq = (groq_url, e("GROQ_API_KEY"))  # role B's fallback: first key only
+
+    def expand(prov, model):
+        if prov == "groq":
+            return [(name, groq_url, k, model) for name, k in groq_keys]
+        return [(prov, *gem, model)]
+
     if role == "A":
         # MODEL_A_ROUTES replaces the whole list (tests use it to spare Groq's 100 requests/day per model).
-        routes = [] if e("MODEL_A_ROUTES") else [("groq", *groq, e("MODEL_A", "openai/gpt-oss-120b"))]
+        routes = [] if e("MODEL_A_ROUTES") else expand("groq", e("MODEL_A", "openai/gpt-oss-120b"))
         # Day 3: the free tier allows 8,000 tokens/minute per model -> when busy, move on instead of failing.
         # MODEL_A_FALLBACKS="groq:openai/gpt-oss-20b,gemini:gemini-3.5-flash-lite"
         for item in filter(None, (x.strip() for x in (e("MODEL_A_ROUTES") or e("MODEL_A_FALLBACKS", "")).split(","))):
             prov, _, model = item.partition(":")
-            routes.append((prov, *(groq if prov == "groq" else gem), model))
+            routes += expand(prov, model)
         return routes
     if role == "B":
         routes = []

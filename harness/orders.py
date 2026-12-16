@@ -1,9 +1,12 @@
-"""The builder half, stand-in version.
+"""The builder half, interim version.
 
-For now a new order stands up the fake app (apps/fake) as v1, and a change order stands up v2
-beside it and switches traffic (blue-green). No questions to people, no code writing yet:
-those replace the body of _build() later, without changing anything around it.
+New order: discovery (ask people, write the mold), then the refund app as v1, then mark_build_complete.
+Change order: read the change into rules (change.py), start v2 beside v1 with ALL changes so far, switch the live
+pointer only when v2 is healthy, report_change_live, then let v1 finish its in-flight work and stop it.
+Every change-over step is timed in var/products/<pid>/changeover.jsonl. The builder (LangGraph + Pi) replaces the
+"which app" part from Thursday, without changing anything around it.
 """
+import json
 import re
 import threading
 import time
@@ -54,33 +57,66 @@ def order_status(args):
 
 
 def _build(order_id):
+    from . import change
     o = store.get_order(order_id)
     pid = o["product_id"]
+    is_change = o["kind"] == "change"
     try:
-        if o["kind"] == "change":
+        if is_change:
             p = store.get_product(pid)
-            n = int((p["live_version"] or "v0").lstrip("v")) + 1
+            old = p["live_version"]
+            n = int((old or "v0").lstrip("v")) + 1
+            change.log(pid, order_id, "received", text=(o.get("request_text") or "")[:300], live=old)
+            store.set_order(order_id, state="building", stage="analyse", note="reading the change order")
+            got = change.understand(o)
+            change.log(pid, order_id, "understood", summary=got.get("summary"), rules=len(got["rules"]),
+                       approval_limit=got.get("approval_limit"), how=got["how"], unclear=got.get("unclear"))
         else:
             store.add_product(pid, o["run_id"], o["client_name"], store.unj(o["world"]))
-            n = 1
+            n, old = 1, None
         version = f"v{n}"
-        if o["kind"] != "change":
+        if not is_change:
             _discover(o)
         app_dir, env, notes = _app_for(pid)
         store.set_order(order_id, state="building", stage="implement", note=notes)
         store.set_order(order_id, state="deploying", stage="deploy", note=f"starting {version} beside the live one")
         deploy.start(pid, version, app_dir, extra_env=env)
-        deploy.switch(pid, version)
+        if is_change:
+            change.log(pid, order_id, "healthy", version=version, beside=old)
+        deploy.switch(pid, version)  # refuses unless the new version is healthy right now
+        if is_change:
+            change.log(pid, order_id, "switched", frm=old, to=version)
         release = {"product_id": pid, "version": version, "repo_url": None, "commit_sha": None, "notes": notes}
         store.set_order(order_id, state="live", stage="live", note=f"{version} is live", release=release)
         store.event("order.live", pid, order_id=order_id, version=version)
-        if o["kind"] == "change":
-            tell_world(o, ("report_change_live", "change_live", "report_change"), release)
+        if is_change:
+            out = tell_world(o, ("report_change_live", "change_live", "report_change"), release)
+            change.log(pid, order_id, "reported_live" if out is not None else "report_not_sent", version=version)
+            if old and old != version:
+                threading.Thread(target=_drain, args=(pid, order_id, old), daemon=True).start()
         else:
             tell_world(o, ("mark_build_complete", "build_complete", "mark_complete"), release)
     except Exception as e:
         store.set_order(order_id, state="failed", stage="error", note=str(e))
         store.event("order.failed", pid, order_id=order_id, error=traceback.format_exc())
+        if is_change:  # v1 is still live: deploy.switch never moved the pointer to a broken version
+            change.log(pid, order_id, "failed", error=str(e)[:300], still_live=store.get_product(pid)["live_version"])
+
+
+def _drain(pid, order_id, old, max_s=120):
+    """After the switch, the old version finishes what it already took (deliveries in flight, webhooks being
+    handed over), then stops. New work already goes to the new version."""
+    from . import change
+    t0 = time.time()
+    while time.time() - t0 < max_s:
+        busy = store.row("SELECT COUNT(*) AS n FROM deliveries WHERE product_id=? AND state='in_flight'", pid)["n"]
+        busy += store.row("SELECT COUNT(*) AS n FROM webhooks WHERE product_id=? AND state='received'", pid)["n"] \
+            if store.row("SELECT name FROM sqlite_master WHERE name='webhooks'") else 0
+        if not busy:
+            break
+        time.sleep(1)
+    deploy.stop(pid, old, "stopped")
+    change.log(pid, order_id, "old_stopped", version=old, drained_s=round(time.time() - t0, 1))
 
 
 def tell_world(o, names, release, tries=3):
@@ -135,7 +171,12 @@ def _app_for(product_id):
         return FAKE_APP, {}, "stand-in fake app (no real world address)"
     env = {"WORLD_URL": world["mcp_url"], "APP_TOKEN": world["app_token"], "MOLD_PATH": str(mold.resolve()),
            "MODEL_PROXY_URL": f"http://127.0.0.1:{model_proxy.PORT}/chat", "PYTHONPATH": str(ROOT)}
+    from . import change
+    extra = change.app_env(product_id)
+    env.update(extra)
     note = "refund app (interim, hand-written)" + ("" if mold.exists() else ", NO mold: every refund waits for a person")
+    if extra.get("CHANGE_RULES"):
+        note += f", {len(json.loads(extra['CHANGE_RULES']))} change rule(s)"
     return REFUND_APP, env, note
 
 
