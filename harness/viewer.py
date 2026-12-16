@@ -84,7 +84,7 @@ def feed(since=0):
         elif r["what"] == "out" and mid and mid in items:
             items[mid]["out"], items[mid]["out_ts"] = d, r["ts"]
         elif r["what"] in ("error", "connected"):
-            rows.append({"ts": r["ts"], "src": "relay", "name": r["what"], "ok": r["what"] == "connected",
+            rows.append({"ts": r["ts"], "src": "relay", "name": r["what"], "ok": r["what"] == "connected", "run": "health",
                          "title": r["what"] if r["what"] == "connected" else str(d.get("error", d))[:140],
                          "sent": None, "returned": d, "expected": None, "problems": [] if r["what"] == "connected" else [str(d.get("error", d))[:200]]})
     for mid, x in items.items():
@@ -103,6 +103,7 @@ def feed(since=0):
                  "order_status": args.get("order_id", "")}.get(name, "")
         out = (rep or {}).get("output") or {}
         rows.append({"ts": x["in_ts"], "src": "relay", "name": name, "kind": it.get("kind"), "mid": mid,
+                     "run": it.get("run_id") or args.get("run_id") or ("health" if it.get("kind") in ("health", "probe") or not it.get("run_id") else None),
                      "ok": not probs, "title": f"{name} {label}".strip(),
                      "brief": (out.get("summary") or out.get("note") or out.get("message") or "")[:140] if isinstance(out, dict) else "",
                      "secs": secs, "budget": budget, "sent": it, "returned": rep,
@@ -123,15 +124,52 @@ def feed(since=0):
                 msg = json.loads(err.split(": ", 1)[1].rstrip("')"))["error"]
             except Exception:
                 msg = err[:300]
-        rows.append({"ts": r["ts"], "src": "world", "name": r.get("tool"), "ok": not err,
+        rows.append({"ts": r["ts"], "src": "world", "name": r.get("tool"), "ok": not err, "run": _order_run(r.get("order")),
                      "title": f"{r.get('tool')} ({r.get('purpose', '')})",
                      "brief": (str(msg)[:140] if err else json.dumps(r.get("args"))[:140]),
                      "secs": r.get("seconds"), "sent": {"tool": r.get("tool"), "args": r.get("args")},
                      "returned": r.get("out") if not err else {"error": msg},
                      "expected": schemas.get(r.get("tool")) or "(tool list not logged yet)",
                      "problems": [f"Sim Hours refused it: {msg}"] if err else []})
+    for r in rows:  # Sim Hours' contract checks use run_id "check-...": they belong with the health checks
+        if not r.get("run") or str(r["run"]).startswith("check-"):
+            r["run"] = "health"
     rows.sort(key=lambda x: x["ts"])
     return [r for r in rows if r["ts"] > since]
+
+
+_order_runs = {}
+
+
+def _order_run(order_id):
+    if not order_id:
+        return "health"
+    if order_id not in _order_runs:
+        from . import store
+        o = store.row("SELECT run_id FROM orders WHERE order_id=?", order_id)
+        _order_runs[order_id] = (o["run_id"] if o else None) or "health"
+    return _order_runs[order_id]
+
+
+def runs():
+    """One entry per run: client, when it started, real (Sim Hours) or test (a fake world on this machine)."""
+    from . import store
+    out = {}
+    for o in store.rows("SELECT * FROM orders ORDER BY created_at"):
+        rid = o["run_id"] or "?"
+        if rid.startswith("check-"):
+            continue
+        w = store.unj(o["world"]) or {}
+        e = out.setdefault(rid, {"run_id": rid, "client": o["client_name"] or "?", "started": o["created_at"],
+                                 "real": "simhours" in str(w.get("mcp_url", "")), "product_id": o["product_id"], "orders": []})
+        e["orders"].append({"order_id": o["order_id"], "kind": o["kind"], "state": o["state"], "note": (o["note"] or "")[:80]})
+        if o["client_name"]:
+            e["client"] = o["client_name"]
+    lst = sorted(out.values(), key=lambda e: e["started"] or 0, reverse=True)
+    for e in lst:
+        p = store.get_product(e["product_id"]) if e["product_id"] else None
+        e["live_version"] = p["live_version"] if p else None
+    return lst
 
 
 def grades():
@@ -152,7 +190,9 @@ header{display:flex;gap:16px;align-items:center;padding:10px 16px;border-bottom:
 h1{font-size:15px;margin:0}.pill{padding:2px 8px;border-radius:10px;background:var(--panel);border:1px solid var(--line);color:var(--dim)}
 .pill b{color:var(--text)}button,select{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 10px;cursor:pointer}
 button.on{border-color:var(--acc);color:var(--acc)}
-main{display:grid;grid-template-columns:minmax(380px,40%) 1fr;height:calc(100vh - 50px)}
+main{display:grid;grid-template-columns:minmax(380px,40%) 1fr;height:calc(100vh - 92px)}
+#runhead{padding:8px 16px;border-bottom:1px solid var(--line);background:#111a29;display:flex;gap:18px;flex-wrap:wrap;align-items:center;min-height:40px}
+#runhead b{color:#fff}.tag{font-size:11px;padding:1px 7px;border-radius:9px}.tag.real{background:#1f5641;color:#b5f0d2}.tag.test{background:#3a3320;color:#f0d9a0}
 #list{overflow:auto;border-right:1px solid var(--line)}
 .row{display:grid;grid-template-columns:62px 54px 1fr 54px;gap:8px;padding:6px 12px;border-bottom:1px solid var(--line);cursor:pointer;align-items:start}
 .row:hover{background:#18223a}.row.sel{background:#1c2946}
@@ -175,26 +215,40 @@ pre{margin:0;padding:10px;white-space:pre-wrap;word-break:break-word;font:12px/1
 <header><h1>Harness viewer</h1>
 <span class="pill">items <b id="n">0</b></span><span class="pill">problems <b id="nbad">0</b></span>
 <span class="pill">avg reply <b id="avg">-</b></span>
+<span>run:</span><select id="runsel"></select><label class="hint"><input type="checkbox" id="tests"> show my tests</label>
 <span>show:</span><button data-f="all" class="on">all</button><button data-f="relay">Sim Hours → us</button>
 <button data-f="world">us → world</button><button data-f="bad">problems only</button>
 <button id="follow" class="on">follow newest</button><button id="gradeb">grades</button>
 <span class="hint" id="age"></span></header>
-<main><div id="list"></div><div id="detail"><p class="hint">Pick a row. Left: everything that happened, newest at the bottom.
+<div id="runhead"></div><main><div id="list"></div><div id="detail"><p class="hint">Pick a run at the top (it opens on the newest real run and moves to a new run when one starts). Then pick a row. Left: everything that happened, newest at the bottom.
 Green dot = looks right, red = a problem (late, missing field, refused, deferred).</p></div></main>
 <script>
-let rows=[],since=0,filter="all",sel=null,follow=true;
+let rows=[],since=0,filter="all",sel=null,follow=true,runs=[],run=null,autoRun=true;
 const esc=s=>String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
 const pretty=o=>o==null?'<span class="hint">(nothing)</span>':esc(JSON.stringify(o,null,2))
  .replace(/"([^"]+)":/g,'<span class="k">"$1"</span>:').replace(/: "([^"]*)"/g,': <span class="s">"$1"</span>').replace(/: (-?\d+\.?\d*)/g,': <span class="n">$1</span>');
 const hhmm=ts=>new Date(ts*1000).toISOString().slice(11,19);
-function show(r){return filter=="all"||(filter=="bad"?!r.ok:r.src==filter)}
+function show(r){if(run&&r.run!==run)return false;return filter=="all"||(filter=="bad"?!r.ok:r.src==filter)}
+const fmtT=ts=>ts?new Date(ts*1000).toLocaleString([], {month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}):"";
+async function loadRuns(){runs=await (await fetch("/api/runs")).json();const showTests=document.getElementById("tests").checked;
+ const vis=runs.filter(r=>r.real||showTests);const S=document.getElementById("runsel");
+ if(autoRun&&vis.length&&run!==vis[0].run_id&&run!=="health"){run=vis[0].run_id;render();}
+ S.innerHTML=vis.map(r=>`<option value="${esc(r.run_id)}" ${r.run_id===run?"selected":""}>${esc(r.client)} · ${fmtT(r.started)} · ${r.real?"REAL":"test"} · ${esc(r.run_id.slice(0,8))}</option>`).join("")
+  +`<option value="health" ${run==="health"?"selected":""}>Health checks & connection (no run)</option>`;
+ head();}
+function head(){const H=document.getElementById("runhead");if(run==="health"){H.innerHTML="<b>Health checks, contract checks, connection</b><span class='hint'>items Sim Hours sends outside a run</span>";return;}
+ const r=runs.find(x=>x.run_id===run);if(!r){H.innerHTML="<span class='hint'>no run yet: start one in Sim Hours</span>";return;}
+ const mine=rows.filter(x=>x.run===run),t=mine.filter(x=>x.name=="deliver");
+ H.innerHTML=`<b>${esc(r.client)}</b><span class="tag ${r.real?"real":"test"}">${r.real?"real run":"test"}</span><span class="hint">started ${fmtT(r.started)}</span>
+ <span>live: <b>${esc(r.live_version||"-")}</b></span><span>tickets: <b>${t.length}</b></span><span>problems: <b>${mine.filter(x=>!x.ok).length}</b></span>
+ ${r.orders.map(o=>`<span class="hint">${esc(o.kind)} <b>${esc(o.state)}</b></span>`).join("")}<span class="hint">${esc(r.run_id)}</span>`;}
 function render(){const L=document.getElementById("list"),vis=rows.filter(show);
  L.innerHTML=vis.map((r,i)=>`<div class="row ${sel===r?'sel':''}" data-i="${rows.indexOf(r)}"><span class="t">${hhmm(r.ts)}</span>
  <span class="src ${r.src}">${r.src=="relay"?"in":"out"}</span><div><div class="title"><span class="dot ${r.ok?'okc':'badc'}"></span>${esc(r.title)}</div>
  <div class="brief">${esc(r.problems&&r.problems.length?r.problems[0]:(r.brief||""))}</div></div>
  <span class="secs ${r.secs>5?'slow':''}">${r.secs!=null?r.secs+' s':''}</span></div>`).join("");
- document.getElementById("n").textContent=rows.length;document.getElementById("nbad").textContent=rows.filter(r=>!r.ok).length;
- const d=rows.filter(r=>r.src=="relay"&&r.secs!=null);document.getElementById("avg").textContent=d.length?(d.reduce((a,r)=>a+r.secs,0)/d.length).toFixed(1)+" s":"-";
+ document.getElementById("n").textContent=vis.length;document.getElementById("nbad").textContent=vis.filter(r=>!r.ok).length;
+ const d=vis.filter(r=>r.src=="relay"&&r.secs!=null);document.getElementById("avg").textContent=d.length?(d.reduce((a,r)=>a+r.secs,0)/d.length).toFixed(1)+" s":"-";
  if(follow)L.scrollTop=L.scrollHeight;}
 async function detail(r){sel=r;render();const D=document.getElementById("detail");
  const p=r.problems&&r.problems.length?`<div class="probs bad"><b>Problems</b><br>${r.problems.map(esc).join("<br>")}</div>`:`<div class="probs good">Looks right: every expected field is there${r.budget?`, answered in ${r.secs} s of ${r.budget} s allowed`:''}.</div>`;
@@ -206,6 +260,8 @@ async function detail(r){sel=r;render();const D=document.getElementById("detail"
   document.getElementById("story").innerHTML=`<div class="box story" style="margin-top:10px"><h3>Inside the app: what happened to this delivery</h3><pre>${esc(s)}</pre></div>`;}}
 document.getElementById("list").onclick=e=>{const el=e.target.closest(".row");if(el){follow=false;document.getElementById("follow").classList.remove("on");detail(rows[+el.dataset.i]);}};
 document.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>{filter=b.dataset.f;document.querySelectorAll("[data-f]").forEach(x=>x.classList.toggle("on",x===b));render();});
+document.getElementById("runsel").onchange=e=>{run=e.target.value;autoRun=false;sel=null;render();head();};
+document.getElementById("tests").onchange=()=>loadRuns();
 document.getElementById("follow").onclick=e=>{follow=!follow;e.target.classList.toggle("on",follow);render();};
 document.getElementById("gradeb").onclick=async()=>{const g=await (await fetch("/api/grades")).json();sel=null;render();
  document.getElementById("detail").innerHTML=`<div id="grade"><h2 style="font-size:15px">Grades Sim Hours returned</h2>`+(g.length?g.map(x=>`<div class="box" style="padding:10px;margin-bottom:10px"><b>${esc(x.file)}</b> composite <b>${x.composite}</b> (${esc(x.tier||"")})
@@ -215,7 +271,7 @@ async function poll(){try{const r=await (await fetch("/api/feed?since="+since)).
   const j=rows.findIndex(y=>(y.mid||y.ts+y.title)===k);if(j>=0)rows[j]=x;else rows.push(x);}rows.sort((a,b)=>a.ts-b.ts);render();}
  since=r.until;document.getElementById("age").textContent="updated "+new Date().toLocaleTimeString();}catch(e){document.getElementById("age").textContent="viewer offline?";}
  setTimeout(poll,2000);}
-poll();
+loadRuns();setInterval(loadRuns,5000);poll();
 </script></body></html>"""
 
 
@@ -238,6 +294,8 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:
                 text = f"(no story: {e})"
             return self._send(200, text.encode(), "text/plain; charset=utf-8")
+        if u.path == "/api/runs":
+            return self._json(runs())
         if u.path == "/api/grades":
             return self._json(grades())
         self._send(404, b"not found", "text/plain")
