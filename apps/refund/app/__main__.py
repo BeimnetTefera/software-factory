@@ -113,6 +113,7 @@ def data_block(label, text):
 def model(request_id, purpose, system, user, required, deadline_s=40):
     body = json.dumps({"product_id": PRODUCT, "request_id": request_id, "purpose": purpose, "json_mode": True,
                        "required": list(required), "max_tokens": 2500, "deadline_s": deadline_s, "reasoning": "low",
+                       "timeout": 20,  # per attempt: Day 3 one Gemini answer took 48 s; better to try the next model
                        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}).encode()
     req = urllib.request.Request(PROXY, data=body, headers={"Content-Type": "application/json"}, method="POST")
     with urllib.request.urlopen(req, timeout=deadline_s + 10) as r:
@@ -186,7 +187,7 @@ def run_money(request_id, name, args, tools, m, approved=False, lookups=None):
         return ask_approval(request_id, name, args, tools, booking, amount, limit)
     schema = tools.get(name, {}).get("inputSchema", {})
     key = pick_field(schema, ["idempotency_key", "idempotency", "dedupe_key", "request_id"])
-    if key and key not in args:
+    if key:  # always ours, never the model's: one stable key per booking
         args = {**args, key: f"{PRODUCT}:{booking}"}
     try:  # reserve the booking BEFORE calling the world: a second copy can never get past this line
         db("INSERT INTO money VALUES (?,?,?,?,?,?,?,?,?)", booking, request_id, VERSION, amount, name,
@@ -198,7 +199,7 @@ def run_money(request_id, name, args, tools, m, approved=False, lookups=None):
         out = world()[0].call(name, args)
         db("UPDATE money SET state='done', result=? WHERE booking=?", json.dumps(out, default=str)[:2000], booking)
         trace(request_id, "world.money", tool=name, args=args, out=out)
-        return f"refunded {amount:g} on {booking}"
+        return f"{'credit' if 'credit' in name.lower() else 'refund'} {amount:g} sent on {booking}"
     except Exception as err:  # unknown whether money moved: keep the reservation (never pay twice), flag it
         db("UPDATE money SET state='error', result=? WHERE booking=?", str(err)[:500], booking)
         trace(request_id, "world.money_error", tool=name, args=args, error=str(err))
@@ -236,13 +237,77 @@ def _approval_key(out):
     return None
 
 
+# ------------------------------------------------------------------ reading, in plain code
+ID_KEY = re.compile(r"(^id$|_id$|_ref$|^ref$|_number$|_no$|_code$)", re.I)
+
+
+def _stem(key):
+    return re.sub(r"(_?id|_?ref|_?number|_?no|_?code)$", "", key.lower()).strip("_")
+
+
+def _ids(obj, depth=0):
+    """(key, value) pairs that look like references to other records: ticket_id, booking_ref, customer_id..."""
+    out = []
+    if isinstance(obj, dict) and depth < 3:
+        for k, v in obj.items():
+            if isinstance(v, (str, int)) and not isinstance(v, bool) and ID_KEY.search(k) and str(v):
+                out.append((k, str(v)))
+            elif isinstance(v, (dict, list)):
+                out += _ids(v, depth + 1)
+    elif isinstance(obj, list) and depth < 3:
+        for v in obj[:5]:
+            out += _ids(v, depth + 1)
+    return out
+
+
+def _lookup_for(key, tools):
+    """The lookup tool that takes this key: get_booking(booking_ref) for booking_ref. None if no clear match."""
+    stem, best = _stem(key), None
+    for name, t in tools.items():
+        if not is_lookup(name):
+            continue
+        props = t.get("inputSchema", {}).get("properties", {})
+        required = set(t.get("inputSchema", {}).get("required", []))
+        field = key if key in props else next((p for p in props if _stem(p) == stem and stem), None)
+        if not field or required - {field}:
+            continue
+        score = (stem in name.lower()) * 2 + bool(re.match(r"(get|read|view|describe|fetch|show)", name, re.I))
+        if not best or score > best[0]:
+            best = (score, name, field)
+    return best[1:] if best else None
+
+
+def auto_reads(payload, tools, w, limit=6):
+    """Day 3: the model read the ticket but not the booking it named, then made up amounts. Plain code now follows
+    every reference: the delivery's ids, then the ids in what those return (ticket -> booking), at most `limit` calls."""
+    seen, done = [], set()
+    todo = _ids(payload) if isinstance(payload, (dict, list)) else []
+    while todo and len(seen) < limit:
+        key, value = todo.pop(0)
+        hit = _lookup_for(key, tools)
+        if not hit or (hit[0], value) in done:
+            continue
+        name, field = hit
+        done.add((name, value))
+        try:
+            out = w.call(name, {field: value})
+            seen.append({"tool": name, "args": {field: value}, "out": out})
+            todo += [kv for kv in _ids(out) if (kv[0], kv[1]) != (key, value)]
+        except Exception as err:
+            seen.append({"tool": name, "args": {field: value}, "error": str(err)[:300]})
+    return seen
+
+
 # ------------------------------------------------------------------ one delivery
 READ = """You handle ONE delivery for the client's help desk. Decide which lookups you need before deciding
 (ticket, booking, payment, customer history). Return JSON {"reads": [{"tool": "<lookup tool>", "args": {...}}]}, at most 4."""
 
 DECIDE = """You handle ONE delivery for the client's help desk. Follow the client's rules exactly (a CHANGE rule overrides
-older rules it contradicts). Return JSON:
-{"decision": "refund" | "partial_refund" | "credit" | "deny" | "escalate" | "no_action",
+older rules it contradicts). First list EVERY rule whose condition matches the facts you looked up. When two
+match, the more specific one wins (a rule about one kind of case beats a general one, e.g. "weather cancellations
+get credit" beats "company cancellations get a full refund"). Return JSON:
+{"matching_rules": [{"id": "R1", "applies_because": "..."}], "winning_rule": "R1",
+ "decision": "refund" | "partial_refund" | "credit" | "deny" | "escalate" | "no_action",
  "rule_ids": ["R1"], "reason": "...", "summary": "<one line for the log>",
  "actions": [{"tool": "<world tool>", "args": {...}, "why": "..."}]}
 Use exact amounts from the booking/payment data and the rules. At most one action that moves money.
@@ -261,16 +326,10 @@ def handle(req):
     lim = approval_limit(m)
     ctx = (f"Rules:\n{rules}\nApproval limit enforced by code: {lim if lim is not None else 'unknown (every refund waits for a person)'}"
            f"\n\nWorld tools:\n{menu(tools)}\n\nDelivery kind: {kind}\n" + data_block("delivery", json.dumps(payload)))
-    seen = []
-    for rnd in range(2):  # Day 3: one round read the ticket but never the booking it names -> amounts were made up
-        extra = "" if not seen else "\n\nAlready read (ask only for what these point to, e.g. the booking a ticket names; empty list if enough):\n" + data_block("lookups", json.dumps(seen, default=str)[:4000])
-        plan = model(rid, f"read{rnd + 1}", READ, ctx + extra, ("reads",))
-        todo = (plan.get("reads") or [])[:4]
-        done = {(x["tool"], json.dumps(x.get("args"), sort_keys=True)) for x in seen}
-        todo = [r for r in todo if (r.get("tool", ""), json.dumps(r.get("args") or {}, sort_keys=True)) not in done]
-        if not todo:
-            break
-        for r in todo:
+    seen = auto_reads(payload, tools, w)
+    if not seen:  # nothing to follow in plain code: let the model choose (one call)
+        plan = model(rid, "read", READ, ctx, ("reads",))
+        for r in (plan.get("reads") or [])[:4]:
             name, args = r.get("tool", ""), r.get("args") or {}
             if not is_lookup(name) or name not in tools:
                 seen.append({"tool": name, "args": args, "refused": "not a lookup tool"})
@@ -312,6 +371,11 @@ def handle(req):
             trace(rid, "plan.approval_as_refund", asked=name, args=args, becomes=refund, mapped=mapped)
             name, args = refund, mapped
         if is_money(name, args):
+            kind = d.get("decision", "")
+            if (kind == "credit") != ("credit" in name.lower()):
+                trace(rid, "guard.block", tool=name, args=args, why=f"decision '{kind}' does not match tool {name}")
+                notes.append(f"held for a person: decision '{kind}' but tool {name}")
+                continue
             if moved:
                 trace(rid, "guard.block", tool=name, args=args, why="second money action in one delivery")
                 notes.append("blocked: second money action")
@@ -331,9 +395,35 @@ def handle(req):
     return {"status": "handled", "summary": summary[:500]}
 
 
+YES = re.compile(r"^(approv|grant|accept|allow|yes|ok)", re.I)
+NO = re.compile(r"^(reject|deny|denied|declin|refus|no\b)", re.I)
+
+
+def decision_of(payload):
+    """True / False from fields like approved: true, decision: "approved", status: "rejected". None if unclear."""
+    if isinstance(payload, dict):
+        for k, v in payload.items():
+            kl = k.lower()
+            if kl in ("approved", "granted") and isinstance(v, bool):
+                return v
+            if kl in ("decision", "status", "outcome", "result", "state", "verdict", "resolution") and isinstance(v, str):
+                if YES.search(v.strip()):
+                    return True
+                if NO.search(v.strip()):
+                    return False
+        for v in payload.values():
+            got = decision_of(v)
+            if got is not None:
+                return got
+    return None
+
+
 def approval_decided(rid, payload, tools, m):
     flat = json.dumps(payload).lower()
-    approved = any(w in flat for w in ('"approved"', '"approve"', '"yes"', "true", '"granted"')) and "reject" not in flat and "denied" not in flat
+    approved = decision_of(payload)
+    if approved is None:  # e.g. "approval.requested", or a shape we don't know: never move money on a guess
+        trace(rid, "approval.no_decision", payload=payload)
+        return {"status": "handled", "summary": "approval event without a clear decision: still waiting"}
     row = None
     for key, booking, amount, tool, args, state in db("SELECT approval_key, booking, amount, tool, args, state FROM pending WHERE state='waiting'"):
         if key.lower() in flat or booking.lower() in flat:

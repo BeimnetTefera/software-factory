@@ -27,6 +27,8 @@ def deliver(args):
     req = {"request_id": request_id, "kind": args.get("kind", ""), "virtual_now": args.get("virtual_now"),
            "payload": args.get("payload") or {}}
     budget = float(product["deadline_s"] or 60) - MARGIN_S
+    if args.get("_deadline_ms"):  # the relay passes the item's own deadline: answer 5 s before it (reply needs time)
+        budget = float(args["_deadline_ms"]) / 1000 - time.time() - 5
 
     # Step 1: the order book. Only one copy of a request_id can insert the row.
     first = store.execute("""INSERT OR IGNORE INTO deliveries (product_id, request_id, kind, virtual_now, payload,

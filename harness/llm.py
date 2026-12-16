@@ -47,10 +47,11 @@ def _routes(role):
     groq = (e("GROQ_BASE_URL", "https://api.groq.com/openai/v1"), e("GROQ_API_KEY"))
     gem = (e("GEMINI_BASE_URL"), e("GEMINI_API_KEY"))
     if role == "A":
-        routes = [("groq", *groq, e("MODEL_A", "openai/gpt-oss-120b"))]
+        # MODEL_A_ROUTES replaces the whole list (tests use it to spare Groq's 100 requests/day per model).
+        routes = [] if e("MODEL_A_ROUTES") else [("groq", *groq, e("MODEL_A", "openai/gpt-oss-120b"))]
         # Day 3: the free tier allows 8,000 tokens/minute per model -> when busy, move on instead of failing.
         # MODEL_A_FALLBACKS="groq:openai/gpt-oss-20b,gemini:gemini-3.5-flash-lite"
-        for item in filter(None, (x.strip() for x in e("MODEL_A_FALLBACKS", "").split(","))):
+        for item in filter(None, (x.strip() for x in (e("MODEL_A_ROUTES") or e("MODEL_A_FALLBACKS", "")).split(","))):
             prov, _, model = item.partition(":")
             routes.append((prov, *(groq if prov == "groq" else gem), model))
         return routes
@@ -62,6 +63,11 @@ def _routes(role):
             routes.append(("groq", *groq, e("MODEL_B_FALLBACK")))
         return routes
     raise LLMError(f"unknown role {role!r} (use 'A' or 'B')")
+
+
+# Day 3: Groq's free tier also allows only 100 requests/DAY per model. A route that said "come back in 14 min"
+# is skipped until then, instead of being asked (and refusing) on every call.
+_skip_until = {}
 
 
 def _wait_hint(detail):
@@ -118,6 +124,9 @@ def chat(role, messages, *, json_mode=False, required=(), purpose="", run_id="",
         if not key or not base_url:
             last_error = f"{provider}: key or base URL missing"
             continue
+        if _skip_until.get((provider, model), 0) > time.time():
+            last_error = last_error or f"{provider}/{model} resting after a long rate limit"
+            continue
         for attempt in range(4):
             left = None if deadline_s is None else deadline_s - (time.time() - started)
             if left is not None and left < 2:
@@ -138,6 +147,8 @@ def chat(role, messages, *, json_mode=False, required=(), purpose="", run_id="",
                 _ledger({**row, "ok": False, "seconds": round(time.time() - t0, 2), "error": last_error})
                 if err.code in RETRY_STATUS and attempt < 3:
                     wait = _wait_hint(detail) or float(err.headers.get("retry-after") or 2 ** attempt)
+                    if wait > 60 or "per day" in detail:
+                        _skip_until[(provider, model)] = time.time() + min(wait, 3600)
                     if wait > 10 or (left is not None and wait > left - 5):
                         break  # a long wait: the next route is faster than waiting here
                     time.sleep(wait + 0.2)

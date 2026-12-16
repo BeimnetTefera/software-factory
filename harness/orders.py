@@ -6,6 +6,7 @@ those replace the body of _build() later, without changing anything around it.
 """
 import re
 import threading
+import time
 import traceback
 from pathlib import Path
 
@@ -73,9 +74,55 @@ def _build(order_id):
         release = {"product_id": pid, "version": version, "repo_url": None, "commit_sha": None, "notes": notes}
         store.set_order(order_id, state="live", stage="live", note=f"{version} is live", release=release)
         store.event("order.live", pid, order_id=order_id, version=version)
+        if o["kind"] == "change":
+            tell_world(o, ("report_change_live", "change_live", "report_change"), release)
+        else:
+            tell_world(o, ("mark_build_complete", "build_complete", "mark_complete"), release)
     except Exception as e:
         store.set_order(order_id, state="failed", stage="error", note=str(e))
         store.event("order.failed", pid, order_id=order_id, error=traceback.format_exc())
+
+
+def tell_world(o, names, release, tries=3):
+    """Tell the client's world, with the harness's factory_token, that a build / a change is live.
+    The tool's exact name and fields are only known from the world's tool list, so each field is filled by its name.
+    Never fails the order: the outcome (or the reason it could not be done) is an event in the record."""
+    from .world import World
+    pid, kind = o["product_id"], names[0]
+    world = store.unj(o["world"]) or store.unj(store.get_product(pid)["world"]) or {}
+    if not str(world.get("mcp_url", "")).startswith("http"):
+        store.event(f"{kind}.skipped", pid, order_id=o["order_id"], why="no real world address")
+        return None
+    try:
+        w = World(world, o["order_id"])
+        name = w.find(*names)
+        if not name:
+            store.event(f"{kind}.no_tool", pid, order_id=o["order_id"], tools=list(w.tools()))
+            return None
+        known = {"order_id": o["order_id"], "product_id": pid, "run_id": o["run_id"], "version": release["version"],
+                 "release": release["version"], "notes": release["notes"], "summary": release["notes"],
+                 "repo_url": release.get("repo_url"), "commit_sha": release.get("commit_sha"),
+                 "virtual_now": o.get("virtual_now"), "live_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        schema = w.tools()[name].get("inputSchema", {})
+        args = {}
+        for prop in schema.get("properties", {}):
+            pl = prop.lower()
+            value = known.get(pl) if pl in known else next((v for k, v in known.items() if k in pl or pl in k), None)
+            if value is not None:
+                args[prop] = value
+        last = None
+        for attempt in range(1, tries + 1):
+            try:
+                out = w.call(name, args, purpose=kind)
+                store.event(f"{kind}.done", pid, order_id=o["order_id"], tool=name, args=args, out=out)
+                return out
+            except Exception as err:
+                last = str(err)
+                time.sleep(2 * attempt)
+        store.event(f"{kind}.failed", pid, order_id=o["order_id"], tool=name, args=args, error=last)
+    except Exception as err:
+        store.event(f"{kind}.failed", pid, order_id=o["order_id"], error=str(err))
+    return None
 
 
 def _app_for(product_id):

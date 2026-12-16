@@ -30,7 +30,7 @@ class Proxy(BaseHTTPRequestHandler):
             out = llm.chat("A", d["messages"], json_mode=bool(d.get("json_mode")), required=tuple(d.get("required") or ()),
                            purpose=f"app.{d.get('purpose', '')}", run_id=f"{d.get('product_id', '')}/{d.get('request_id', '')}",
                            max_tokens=int(d.get("max_tokens") or 2000), deadline_s=d.get("deadline_s"),
-                           reasoning=d.get("reasoning"))
+                           reasoning=d.get("reasoning"), timeout=int(d.get("timeout") or 60))
             self._send(200, out)
         except Exception as err:
             self._send(502, {"error": str(err)[:500]})

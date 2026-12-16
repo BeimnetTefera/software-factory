@@ -75,8 +75,9 @@ def handle(item):
     if kind == "probe":
         return {"ok": True, "contract_version": "1"}, None
     if kind == "webhook":
-        log("webhook", body)  # TODO (next): pass to the live app's webhook handler; dedupe on webhook-id
-        return {"received": True}, None
+        from . import webhooks
+        log("webhook", body)
+        return webhooks.receive(item), None  # deduped on its own id, handed to the live app once
     if kind == "call":
         if isinstance(body, dict) and "method" in body:  # a whole JSON-RPC message
             msg = {"jsonrpc": "2.0", "id": body.get("id", 1), **body}
@@ -85,6 +86,8 @@ def handle(item):
                 return None, "call item without a tool name"
             name = body.get("tool") or body.get("name")
             args = body.get("arguments") or body.get("args") or body.get("input") or {}
+            if name == "deliver" and item.get("deadline_ms"):  # this item's own deadline (epoch ms), not a fixed 60 s
+                args = {**args, "_deadline_ms": item["deadline_ms"]}
             msg = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}
         answer = frontdoor.handle_rpc(msg)
         if answer is None:
@@ -189,6 +192,7 @@ def main():
 
 
 if __name__ == "__main__":
-    from . import model_proxy
+    from . import model_proxy, webhooks
     print(f"model proxy for apps on 127.0.0.1:{model_proxy.start()}")
+    webhooks.resume()
     main()

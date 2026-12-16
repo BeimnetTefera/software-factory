@@ -32,6 +32,10 @@ def main():
     from harness import store
     rel = store.unj(store.get_order(order)["release"]) or {}
     check("order reaches live with the refund app", st["state"] == "live" and "refund app" in rel.get("notes", ""), rel.get("notes"))
+    time.sleep(1)
+    reports = json.loads(urllib.request.urlopen(f"{WORLD}/score").read()).get("reports", [])
+    check("mark_build_complete told the world once, with order and version",
+          [(r["tool"], r.get("order_id"), r.get("version")) for r in reports] == [("mark_build_complete", order, "v1")], reports)
     mold = json.load(open(f"var/products/{pid}/mold.json"))
     check("mold has the approval limit as a number", (mold.get("params") or {}).get("approval_limit") == 100, mold.get("params"))
 
@@ -47,15 +51,31 @@ def main():
     w = json.loads(urllib.request.urlopen(f"{WORLD}/score").read())
     pending = [aid for aid, x in w["app"]["approvals"].items() if x["state"] == "pending"]
     check("the $240 refund waited for approval", len(pending) == 1, w["app"]["approvals"])
+    # The decision comes back the real way: a webhook item in the relay inbox, handed to harness.webhooks.
     from experiments.fake_world import BOOKINGS
+    from harness import webhooks
+    noise = {"message_id": "m-noise", "run_id": run, "kind": "webhook",
+             "event": {"id": f"evt-noise-{run}", "type": "approval.requested", "data": {"approval_id": pending[0] if pending else "?"}}}
+    webhooks.receive(noise)  # an event with no decision in it: must not move money
     for aid in pending:  # the person approves only an amount that matches what was paid
         x = w["app"]["approvals"][aid]
         ok = float(x.get("amount") or 0) <= BOOKINGS.get(x["booking_ref"], {}).get("amount_paid", 0)
         decision = "approved" if ok else "rejected"
         urllib.request.urlopen(f"{WORLD}/decide?{aid}={decision}").read()
-        d = call("deliver", product_id=pid, request_id=f"appr-{aid}", kind="approval.decided",
-                 payload={"approval_id": aid, "decision": decision})
-        print(f"  approval {aid}: {d['summary'][:150]}")
+        ev = {"id": f"evt-{aid}-{run}", "type": "approval.decided", "data": {"approval_id": aid, "decision": decision}}
+        r1 = webhooks.receive({"message_id": f"m-{aid}-1", "run_id": run, "kind": "webhook", "event": ev})
+        r2 = webhooks.receive({"message_id": f"m-{aid}-2", "run_id": run, "kind": "webhook", "event": ev})  # redelivered copy
+        check(f"second copy of webhook {aid} is stopped", r2.get("duplicate") and not r1.get("duplicate"), r2)
+        for _ in range(90):
+            row = store.row("SELECT state, result, copies FROM webhooks WHERE webhook_id=?", f"evt-{aid}-{run}")
+            if row["state"] != "received":
+                break
+            time.sleep(1)
+        check(f"webhook {aid} handed to the live app once", row["state"] == "done" and row["copies"] == 2, dict(row))
+        print(f"  approval {aid} via webhook: {str(store.unj(row['result']))[:150]}")
+    time.sleep(1)
+    noise_row = store.row("SELECT state, result FROM webhooks WHERE webhook_id=?", f"evt-noise-{run}")
+    print(f"  noise event: {str(store.unj(noise_row['result']))[:120]}")
 
     w = json.loads(urllib.request.urlopen(f"{WORLD}/score").read())["app"]
     print("\n  world end state:")
