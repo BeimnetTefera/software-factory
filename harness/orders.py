@@ -6,6 +6,7 @@ pointer only when v2 is healthy, report_change_live, then let v1 finish its in-f
 Every change-over step is timed in var/products/<pid>/changeover.jsonl. The builder (LangGraph + Pi) replaces the
 "which app" part from Thursday, without changing anything around it.
 """
+import hashlib
 import json
 import re
 import threading
@@ -26,6 +27,13 @@ def submit_order(args):
     if not order_id:
         return {"accepted": False, "product_id": None, "message": "order_id is required"}
     kind = args.get("kind", "new_product")
+    # Day 3, real run 2: Sim Hours reuses order ids across runs (every Halden run's order is "halden-order-1").
+    # We took run 2's order for a repeat of run 1's, answered with run 1's product and built nothing. A known
+    # order_id from ANOTHER run is a new order: the old one is renamed out of the way (it stays in the record).
+    old = store.get_order(order_id)
+    if old and old["run_id"] and args.get("run_id") and old["run_id"] != args["run_id"]:
+        store.execute("UPDATE orders SET order_id=? WHERE order_id=?", f"{order_id}@{old['run_id'][:12]}", order_id)
+        store.event("order.renamed_old_run", old["product_id"], order_id=order_id, old_run=old["run_id"], new_run=args["run_id"])
     if kind == "change":
         product_id = args.get("product_id")
         # Day 3: a change can arrive while the product's first build is still running (the product row is only
@@ -35,7 +43,9 @@ def submit_order(args):
         if not known:
             return {"accepted": False, "product_id": product_id, "message": "change for an unknown product"}
     else:
-        product_id = _slug(args.get("client_name") or "product") + "-" + order_id[-6:]
+        # one product per run: a second run must never share the first run's money record or versions
+        tag = hashlib.sha1(f"{args.get('run_id') or ''}:{order_id}".encode()).hexdigest()[:6]
+        product_id = _slug(args.get("client_name") or "product") + "-" + tag
     is_new = store.add_order({**args, "kind": kind, "product_id": product_id})
     # Contract check "idempotent": the same order again must get the SAME answer, word for word.
     # So the answer is built only from the stored order, never from "is this the first time?".

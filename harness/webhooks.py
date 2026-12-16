@@ -73,6 +73,9 @@ def _product(run_id, ev):
 def receive(item):
     ev = _event(item)
     wid, typ, run_id = _id(item, ev), _type(item, ev), item.get("run_id")
+    seen = store.row("SELECT run_id FROM webhooks WHERE webhook_id=?", wid)
+    if seen and run_id and seen["run_id"] and seen["run_id"] != run_id:  # same id, another run: another webhook
+        wid = f"{wid}@{run_id[:12]}"
     pid = _product(run_id, ev)
     first = store.execute("""INSERT OR IGNORE INTO webhooks (webhook_id, run_id, product_id, type, event, state, received_at)
                              VALUES (?,?,?,?,?,?,?)""", wid, run_id, pid, typ, store.j(ev), "received", time.time()).rowcount == 1
