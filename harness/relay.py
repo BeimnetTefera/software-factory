@@ -184,11 +184,21 @@ def main():
     if not key:
         sys.exit("SIMHOURS_RELAY_KEY is empty: put the relay key in .env")
     client = Client(os.environ.get("RELAY_URL", CONFIG["url"]), key)  # RELAY_URL: only for the fake relay test
-    try:
-        info = client.connect()
-        tools = client.list_tools()
-    except MCPError as e:
-        sys.exit(f"could not connect to the relay: {e}")
+    for attempt in range(1, 7):  # Day 3: a network hiccup timed out the first connect and the relay quit
+        try:
+            info = client.connect()
+            tools = client.list_tools()
+            break
+        except MCPError as e:
+            if "refused (401" in str(e) or "refused (403" in str(e):
+                sys.exit(f"could not connect to the relay: {e}")
+            err = e
+        except Exception as e:  # timeouts, DNS, connection reset
+            err = e
+        print(f"connect try {attempt} failed ({err}); trying again in {5 * attempt} s", file=sys.stderr)
+        time.sleep(5 * attempt)
+    else:
+        sys.exit(f"could not connect to the relay after 6 tries: {err}")
     print(f"connected to {info.get('serverInfo', {}).get('name', '?')} "
           f"(protocol {info.get('protocolVersion')}, session {'yes' if client.session else 'none'}); tools: {', '.join(tools)}")
     log("connected", {"server": info, "tools": tools})
