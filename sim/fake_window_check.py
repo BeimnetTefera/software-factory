@@ -46,7 +46,7 @@ def main():
     (work / "mold.json").write_text(json.dumps(mold))
     env = {**os.environ, "WORLD_URL": f"{WORLD}/mcp", "APP_TOKEN": "fh-app", "MOLD_PATH": str(work / "mold.json"),
            "DATA_DIR": str(work), "PORT": str(PORT), "PRODUCT_ID": "window-check", "APP_VERSION": "v-test",
-           "PYTHONPATH": str(root), "MODEL_PROXY_URL": "http://127.0.0.1:8090/chat"}
+           "PYTHONPATH": str(root), "MODEL_PROXY_URL": os.environ.get("CHECK_PROXY_URL", "http://127.0.0.1:8090/chat")}
     env.pop("REFUND_WINDOWS", None), env.pop("APPROVAL_LIMIT", None), env.pop("CHANGE_RULES", None)
     app = subprocess.Popen([sys.executable, str(root / "apps/refund/app/__main__.py")], env=env, cwd=work,
                            stdout=open(work / "app.log", "w"), stderr=subprocess.STDOUT)
