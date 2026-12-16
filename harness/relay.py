@@ -1,0 +1,192 @@
+"""The relay worker: our front door when Sim Hours can't call us (Relay transport, chosen Day 2).
+
+Instead of waiting for calls, we fetch them, in a loop:
+    endpoint_inbox_next (wait up to 20 s)  -> one item, or nothing
+    endpoint_inbox_ack (message_id)        -> claim it, so no other poller takes it
+    handle it by its kind:  call    -> the same handle_rpc() the HTTPS front door uses
+                            health  -> describe
+                            webhook -> an event for the app (approval.decided, refund.settled)
+                            probe   -> "alive"
+    endpoint_reply (message_id, output | error)
+An item we don't ack comes back after 30 s with the same message_id. At most 4 polls may wait at once.
+Nothing is signed over the relay: the relay key itself is the proof (it's in .env, never in code or logs).
+
+The exact shape of each item isn't documented to us yet, so every item and our reply are written to
+var/logs/relay.jsonl (tokens and secrets masked). The first health check tells us the real shape.
+
+Run:  python3 -m harness.relay            (POLLERS=2 by default)
+"""
+import json
+import os
+import re
+import sys
+import threading
+import time
+from pathlib import Path
+
+from . import env, frontdoor
+from .mcp_client import Client, MCPError
+
+CONFIG = json.loads(Path("config/simhours_relay.json").read_text())
+LOG = Path("var/logs/relay.jsonl")
+SECRETISH = re.compile(r"token|secret|key|authorization|password", re.I)
+_log_lock = threading.Lock()
+_answered = {}  # message_id -> the reply we sent: "the same message_id may come again: answer it once"
+_answered_lock = threading.Lock()
+
+
+def mask(obj):
+    """Copy of obj with every token/secret value replaced: the world's tokens arrive inside submit_order."""
+    if isinstance(obj, dict):
+        return {k: ("***" if SECRETISH.search(k) and isinstance(v, str) else mask(v)) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [mask(v) for v in obj]
+    return obj
+
+
+def log(what, data):
+    with _log_lock:
+        LOG.parent.mkdir(parents=True, exist_ok=True)
+        with LOG.open("a") as f:
+            f.write(json.dumps({"ts": time.time(), "what": what, "data": mask(data)}) + "\n")
+
+
+# ---------------------------------------------------------------- one item
+def _body(item):
+    """The item's content. Field name unknown until first contact: try the likely ones."""
+    for k in ("message", "request", "input", "payload", "body", "data", "call", "event"):
+        if k in item:
+            v = item[k]
+            if isinstance(v, str):
+                try:
+                    return json.loads(v)
+                except json.JSONDecodeError:
+                    return v
+            return v
+    return item
+
+
+def handle(item):
+    """Return (output, error) for one inbox item."""
+    kind = item.get("kind")
+    body = _body(item)
+    if kind == "health":
+        return frontdoor.describe({}), None
+    if kind == "probe":
+        return {"ok": True, "contract_version": "1"}, None
+    if kind == "webhook":
+        log("webhook", body)  # TODO (next): pass to the live app's webhook handler; dedupe on webhook-id
+        return {"received": True}, None
+    if kind == "call":
+        if isinstance(body, dict) and "method" in body:  # a whole JSON-RPC message
+            msg = {"jsonrpc": "2.0", "id": body.get("id", 1), **body}
+        else:  # a tool name + arguments
+            if not isinstance(body, dict):
+                return None, "call item without a tool name"
+            name = body.get("tool") or body.get("name")
+            args = body.get("arguments") or body.get("args") or body.get("input") or {}
+            msg = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}
+        answer = frontdoor.handle_rpc(msg)
+        if answer is None:
+            return {}, None
+        if "error" in answer:
+            return None, answer["error"].get("message", "error")
+        res = answer["result"]
+        return res.get("structuredContent", res), None  # the tool's own output object
+    return None, f"unknown item kind {kind!r}"
+
+
+# ---------------------------------------------------------------- the loop
+def insist(client, tool, args, stop, tries=5):
+    """ack and reply must get through: a handled item without a reply is a missed delivery.
+    Retry a few times (about 15 s in total, well inside the 60-120 s delivery deadline)."""
+    for i in range(tries):
+        try:
+            client.call(tool, args)
+            return True
+        except MCPError as e:
+            log("error", {"tool": tool, "try": i + 1, "error": str(e)})
+            if "refused (401" in str(e) or "refused (403" in str(e):
+                return False
+            stop.wait(min(2 ** i, 8))
+    return False
+
+
+def poller(client, n, stop):
+    wait_s = CONFIG["poll"]["wait_s"]
+    backoff = 1
+    while not stop.is_set():
+        try:
+            got = client.call("endpoint_inbox_next", {"wait_s": wait_s}, timeout=wait_s + 20)
+            item = got.get("item", got) if isinstance(got, dict) else None
+            if not item or not isinstance(item, dict) or "message_id" not in item:
+                backoff = 1
+                continue  # nothing waiting: poll again
+            mid = item["message_id"]
+            log("in", item)
+            if not insist(client, "endpoint_inbox_ack", {"message_id": mid}, stop):
+                continue  # not claimed: Sim Hours offers it again after 30 s, so nothing is lost
+            started = time.time()
+            with _answered_lock:
+                earlier = _answered.get(mid)
+            if earlier:  # seen before: don't do the work again, repeat the same answer
+                reply = earlier
+            else:
+                try:
+                    output, error = handle(item)
+                except Exception as e:  # one bad item must not stop the worker
+                    output, error = None, f"harness error: {e}"
+                reply = {"message_id": mid, **({"error": error} if error else {"output": output})}
+                with _answered_lock:
+                    _answered[mid] = reply
+            log("out", reply)
+            if not insist(client, "endpoint_reply", reply, stop):
+                log("error", {"poller": n, "error": f"reply for {mid} LOST after retries"})
+            print(f"[poller {n}] {item.get('kind')} {mid} -> {'error' if error else 'ok'} ({time.time() - started:.2f} s)")
+            backoff = 1
+        except MCPError as e:
+            log("error", {"poller": n, "error": str(e)})
+            print(f"[poller {n}] {e} (retry in {backoff} s)", file=sys.stderr)
+            if "refused (401" in str(e) or "refused (403" in str(e):
+                stop.set()  # a wrong key won't fix itself: stop everyone
+                return
+            stop.wait(backoff)
+            backoff = min(backoff * 2, 30)
+        except Exception as e:
+            log("error", {"poller": n, "error": repr(e)})
+            print(f"[poller {n}] {e!r} (retry in {backoff} s)", file=sys.stderr)
+            stop.wait(backoff)
+            backoff = min(backoff * 2, 30)
+
+
+def main():
+    sys.stdout.reconfigure(line_buffering=True)  # show each line at once, even when piped to a log
+    env.load()
+    key = os.environ.get("SIMHOURS_RELAY_KEY")
+    if not key:
+        sys.exit("SIMHOURS_RELAY_KEY is empty: put the relay key in .env")
+    client = Client(os.environ.get("RELAY_URL", CONFIG["url"]), key)  # RELAY_URL: only for the fake relay test
+    try:
+        info = client.connect()
+        tools = client.list_tools()
+    except MCPError as e:
+        sys.exit(f"could not connect to the relay: {e}")
+    print(f"connected to {info.get('serverInfo', {}).get('name', '?')} "
+          f"(protocol {info.get('protocolVersion')}, session {'yes' if client.session else 'none'}); tools: {', '.join(tools)}")
+    log("connected", {"server": info, "tools": tools})
+    pollers = min(int(os.environ.get("POLLERS", "2")), CONFIG["poll"]["max_parallel_polls"])
+    stop = threading.Event()
+    threads = [threading.Thread(target=poller, args=(client, i, stop), daemon=True) for i in range(pollers)]
+    for t in threads:
+        t.start()
+    print(f"{pollers} pollers waiting for Sim Hours. Ctrl+C to stop.")
+    try:
+        while any(t.is_alive() for t in threads):
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        stop.set()
+    print("relay worker stopped")
+
+
+if __name__ == "__main__":
+    main()

@@ -151,3 +151,12 @@ Explainer with diagrams: https://claude.ai/artifact/UBs9kenXJYzBwa7wEeXubj
 Video — how a request moves: https://claude.ai/artifact/7yVdDJ3eJ66gcKhEXPotvR
 Video — the first version, 7 chapters: https://claude.ai/artifact/PMifrVMJuBKXWACSgJzmSJ
 Decisions so far: approval option A · Python · SQLite · tunnel for https (see LEARNING.md Day 1)
+
+## Organisers' answers (Day 2, pasted by user)
+- All Week 2 deadlines: 20:00 UTC (23:00 Addis). Grading questions → #all-grading-queries; other tenx → #all-tenx-support; Sim Hours outage → thread in #all-announcement
+- Evidence (calculation sheets etc.) attached **as files** in the submission: graders can't open links inside documents
+- Hosting anywhere, incl. a laptop. Transport: **HTTPS** (public https address) or **Relay** (harness connects *out* to Sim Hours, no public address). No personal credentials in the harness
+- Halden Trail + Friday runs: **Sim Hours gives no model** → our own keys; free tiers are enough; cost per delivery not scored there (the `SIMHOURS_MODEL_*` rule is for the Final 2 sandbox)
+- Interim: a model answering each delivery directly is fine; can still score 5 on outcomes
+- GitHub: repos under the **harness's own identity** (GitHub App or a separate bot account + token, not the personal account)
+- Up to **3 Sim Hours runs**; mark the one to grade

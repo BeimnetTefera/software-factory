@@ -27,18 +27,27 @@ def submit_order(args):
     else:
         product_id = _slug(args.get("client_name") or "product") + "-" + order_id[-6:]
     is_new = store.add_order({**args, "kind": kind, "product_id": product_id})
-    if not is_new:  # the same order_id twice is one order
-        return {"accepted": True, "product_id": store.get_order(order_id)["product_id"], "message": "already accepted"}
-    store.event("order.accepted", product_id, order_id=order_id, kind=kind)
-    threading.Thread(target=_build, args=(order_id,), daemon=True).start()
-    return {"accepted": True, "product_id": product_id, "message": f"{kind} accepted; building in the background"}
+    # Contract check "idempotent": the same order again must get the SAME answer, word for word.
+    # So the answer is built only from the stored order, never from "is this the first time?".
+    o = store.get_order(order_id)
+    answer = {"accepted": True, "product_id": o["product_id"], "message": f"{o['kind']} accepted"}
+    if is_new:  # the same order_id twice is one order: only the first one starts work
+        store.event("order.accepted", product_id, order_id=order_id, kind=kind)
+        threading.Thread(target=_build, args=(order_id,), daemon=True).start()
+    return answer
 
 
 def order_status(args):
+    """Contract output schema: state (required); stage, note, release optional, and release is the
+    version as a STRING (e.g. "1.0.0"). Optional fields are left out when empty, never sent as null."""
     o = store.get_order(args.get("order_id", ""))
     if not o:
-        return {"state": "failed", "stage": None, "note": "unknown order", "release": None}
-    return {"state": o["state"], "stage": o["stage"], "note": o["note"], "release": store.unj(o["release"])}
+        return {"state": "failed", "note": "unknown order"}
+    out = {"state": o["state"], "stage": o["stage"], "note": o["note"]}
+    rel = store.unj(o["release"])
+    if rel:
+        out["release"] = rel["version"]
+    return {k: v for k, v in out.items() if v is not None}
 
 
 def _build(order_id):
@@ -52,6 +61,8 @@ def _build(order_id):
             store.add_product(pid, o["run_id"], o["client_name"], store.unj(o["world"]))
             n = 1
         version = f"v{n}"
+        if o["kind"] != "change":
+            _discover(o)
         store.set_order(order_id, state="building", stage="implement", note="stand-in: using the fake app")
         store.set_order(order_id, state="deploying", stage="deploy", note=f"starting {version} beside the live one")
         deploy.start(pid, version, FAKE_APP)
@@ -63,6 +74,25 @@ def _build(order_id):
     except Exception as e:
         store.set_order(order_id, state="failed", stage="error", note=str(e))
         store.event("order.failed", pid, order_id=order_id, error=traceback.format_exc())
+
+
+def _discover(o):
+    """Builder stage 1: ask the client's people, write the mold. Never blocks the rest of the build: if it fails,
+    the reason is recorded and the build goes on without a mold (the app then falls back to safe defaults).
+    Skipped when the world isn't a real address (the contract check sends placeholders like "check-mcp_url")."""
+    from .discovery import Discovery
+    world = store.unj(o["world"]) or {}
+    if not str(world.get("mcp_url", "")).startswith("http"):
+        store.event("discovery.skipped", o["product_id"], order_id=o["order_id"], why="no real world address")
+        return None
+    store.set_order(o["order_id"], state="building", stage="analyse", note="asking the client's people")
+    try:
+        result = Discovery({**o, "world": world}).run()
+        store.event("discovery.done", o["product_id"], order_id=o["order_id"], **result)
+        return result
+    except Exception:
+        store.event("discovery.failed", o["product_id"], order_id=o["order_id"], error=traceback.format_exc())
+        return None
 
 
 def _slug(s):

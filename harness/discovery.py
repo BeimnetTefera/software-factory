@@ -1,0 +1,303 @@
+"""discovery.py: builder stage 1. Ask the client's people, then write the mold.
+
+    order ──► look (2 rounds) ──► plan ~20 questions, ask them ──► follow-up rounds ──► mold ──► 2 checks
+
+Who decides what: model A plans the looks and questions and writes the mold; plain code enforces the limits
+(lookup tools only, at most MAX_QUESTIONS of the world's 60, no near-duplicate question) and checks the mold
+(quotes must exist in the cited answers; model B must agree each quote supports its rule).
+
+What people know works like this in Sim Hours: each person has facts, the words that make them share each fact,
+a fallback reply, and some facts only after we have READ a given piece of evidence. So we look first, and ask
+specific questions that use the words of the business (limit, approval, duplicate, cancel...), not vague ones.
+
+Records:
+    conversations/<product_id>/<order_id>.jsonl   every look, question and answer, in order (graded Saturday)
+    var/products/<product_id>/mold.json           the rules, each marked answered / our default / open, with its reason
+
+Try it:  python3 experiments/fake_world.py   then   python3 -m harness.discovery --fake
+"""
+import json
+import time
+from pathlib import Path
+
+from . import llm
+from .llm import data_block
+from .world import World, is_lookup
+
+MAX_QUESTIONS = 40   # the world allows 60; keep 20 for follow-ups after the build / change order
+MAX_LOOKS = 12
+FIRST_ROUND = 20     # questions planned in one go, covering every topic
+FOLLOW_UPS = 10      # per follow-up round
+FOLLOW_UP_ROUNDS = 2
+
+# Day 3 lesson: planning ONE question per model call cost 25+ calls, hit the 8,000 tokens/min limit, fell back to a
+# weaker model that stopped early, and swung between 3/7 and 5/7 facts. Rounds: plan many, ask many, then follow up.
+CONTEXT = """You run discovery for a software factory. A client ordered an app (the request is below). Before anything
+is built you must find the rules the client's people know but did not write down. Each person shares a fact only
+when asked about it with the right words, and some facts only after the evidence they depend on has been read.
+Topics to cover, each with its own question to the person whose card fits it:
+  amounts and limits | who approves what, and above which amount | repeated or duplicate requests |
+  each kind of case and how it is settled (who caused it, timing windows, partial vs full) | exceptions and special
+  cases (look for them in documents) | how and where money is paid back | deadlines and timing | what to tell the
+  customer | what must never happen | when to hand over to a person | targets the client measures | recent changes."""
+
+LOOK_PLAN = CONTEXT + """
+Choose what to READ first with the lookup tools (who is who, documents, evidence). Read every document that could
+hold a rule. Return JSON {"looks": [{"tool": "<lookup tool>", "args": {...}, "why": "..."}]} (empty list if nothing more)."""
+
+ASK_PLAN = CONTEXT + """
+Write the next questions. Return JSON {"questions": [{"person": "<id from the people list>", "topic": "...", "question": "..."}]}
+Rules: one topic per question; short; use the concrete words of the business (amount, limit, approve, duplicate,
+twice, cancel, hours, notice, weather, card, target...); never repeat a question already asked.
+Follow-ups: an answer marked REPEAT means that wording only brings back an old fact: if its topic still has an
+unknown case, ask about that case with DIFFERENT key words (e.g. "how much notice" instead of "cancel"); an answer
+about a different case than asked means the person misunderstood: name the exact case plainly. An answer marked
+NO ANSWER may need a different person or different words. Return an empty list when nothing important is left."""
+
+MOLD = """Write the MOLD: the rules the app must follow, from the request, what we read and what people answered.
+Return JSON: {"product_summary": "...",
+  "rules": [{"id": "R1", "rule": "<one testable sentence>", "source": "answered" | "default" | "open",
+             "evidence": ["Q3", "L1"], "quote": "<exact words copied from the cited answer or document>",
+             "reason": "<why this rule, or why this default>"}],
+  "open_questions": ["..."]}
+source: "answered" = a person said it or a document we read shows it (cite Q/L ids in evidence);
+"default" = nobody said it, we chose it (say why it is the safe choice); "open" = unknown and it matters.
+Money rules must be exact (amounts, limits, who approves). Never invent a fact and mark it answered.
+An answered rule says only what its quote says: an answer about one case (e.g. "we cancel") never covers another
+case (e.g. "the customer cancels"). A case nobody answered is "default" (the safe choice, e.g. hand to a person) or "open".
+Write a rule for EVERY fact a person stated or a document showed, even if it came back to a different question."""
+
+
+class Discovery:
+    def __init__(self, order, world_obj=None, run_id=""):
+        self.order = order
+        self.product_id = order["product_id"]
+        self.order_id = order["order_id"]
+        self.run_id = run_id or order.get("run_id", "")
+        self.world = world_obj or World(order["world"], order_id=self.order_id)
+        self.convo = Path("conversations") / self.product_id / f"{self.order_id}.jsonl"
+        self.mold_path = Path("var/products") / self.product_id / "mold.json"
+        self.items = []  # [{"id": "Q1"|"L1", ...}] in order
+
+    def record(self, item):
+        self.items.append(item)
+        self.convo.parent.mkdir(parents=True, exist_ok=True)
+        with self.convo.open("a") as f:
+            f.write(json.dumps({"ts": time.time(), **item}, default=str) + "\n")
+
+    def transcript(self):
+        lines = []
+        for it in self.items:
+            if it["kind"] == "look":
+                lines.append(f"[{it['id']}] looked at {it['tool']} {json.dumps(it['args'])}: {json.dumps(it['out'], default=str)[:1500]}")
+            elif it["kind"] == "error":
+                continue
+            else:
+                rep = (f"  REPEAT of {it['repeat_of']}" if it.get("repeat_of") else "") + ("  NO ANSWER" if it.get("no_answer") else "")
+                lines.append(f"[{it['id']}] asked {it['person']}: {it['question']}\n      answer: {json.dumps(it['answer'], default=str)[:800]}{rep}")
+        return "\n".join(lines) or "(nothing yet)"
+
+    def tool_menu(self):
+        out = []
+        for name, t in self.world.tools().items():
+            role = "lookup" if is_lookup(name) else ("question" if name == self.world.find("ask_person", "askperson", "ask") else "not for discovery")
+            out.append(f"- {name} [{role}]: {t.get('description', '')[:200]} args={json.dumps(t.get('inputSchema', {}).get('properties', {}))[:300]}")
+        return "\n".join(out)
+
+    def _ask_model(self, system, extra, required, purpose, max_tokens=4000):
+        msgs = [{"role": "system", "content": system},
+                {"role": "user", "content": "Client: " + str(self.order.get("client_name")) + "\n"
+                 + data_block("request", self.order.get("request_text", "")) + "\n\nWorld tools:\n" + self.menu
+                 + "\n\n" + extra + "\n\nSo far:\n" + data_block("transcript", self.transcript())}]
+        try:
+            return llm.chat("A", msgs, json_mode=True, required=required, purpose=purpose, run_id=self.run_id,
+                            max_tokens=max_tokens, deadline_s=180, reasoning="low")["data"]
+        except llm.LLMError as err:  # one failed model call must not lose the answers we already have
+            self.record({"id": f"E{len(self.items) + 1}", "kind": "error", "error": str(err)[:300]})
+            return None
+
+    def run(self):
+        started = time.time()
+        self.menu = self.tool_menu()
+        self.looks, self.asked, self.seen_a = 0, 0, {}
+        # 1. look: two rounds, so documents named by the first look (e.g. a people/doc list) get read in the second
+        for rnd in range(2):
+            plan = self._ask_model(LOOK_PLAN, f"Looks left: {MAX_LOOKS - self.looks}.", ("looks",), "discovery.looks", 2000)
+            todo = (plan or {}).get("looks") or []
+            done_before = {(it.get("tool"), json.dumps(it.get("args"), sort_keys=True)) for it in self.items if it["kind"] == "look"}
+            todo = [l for l in todo if (l.get("tool"), json.dumps(l.get("args") or {}, sort_keys=True)) not in done_before]
+            if not todo:
+                break
+            for l in todo[: MAX_LOOKS - self.looks]:
+                self.look(l.get("tool", ""), l.get("args") or {}, l.get("why"))
+        # 2. one full round of questions, then follow-up rounds
+        for rnd, size in enumerate([FIRST_ROUND] + [FOLLOW_UPS] * FOLLOW_UP_ROUNDS):
+            left = MAX_QUESTIONS - self.asked
+            if left <= 0:
+                break
+            plan = self._ask_model(ASK_PLAN, f"Round {rnd + 1}. Write at most {min(size, left)} questions. Questions left: {left}.",
+                                   ("questions",), f"discovery.questions.r{rnd + 1}")
+            qs = (plan or {}).get("questions") or []
+            new = 0
+            for q in qs[: min(size, left)]:
+                person, text = q.get("person"), (q.get("question") or "").strip()
+                if self.ask(person, text, q.get("topic")):
+                    new += 1
+                    if self.items[-1].get("no_answer"):
+                        self.ask_around(person, text, q.get("topic"))
+            if new == 0:
+                break
+        mold = self.write_mold()
+        return {"questions": self.asked, "looks": self.looks, "seconds": round(time.time() - started, 1),
+                "rules": len(mold.get("rules", [])), "mold": str(self.mold_path), "conversation": str(self.convo)}
+
+    def look(self, tool, args, why=None):
+        self.looks += 1
+        try:
+            out = self.world.look(tool, args)
+        except Exception as err:  # refused (not a lookup) or failed: recorded, and the model sees why
+            out = {"error": str(err)[:300]}
+        self.record({"id": f"L{self.looks}", "kind": "look", "tool": tool, "args": args, "out": out, "why": why})
+
+    def people(self):
+        """Person ids seen in what we looked at: any list of objects with an id and a name or role."""
+        ids = []
+        def walk(o):
+            if isinstance(o, list):
+                for x in o:
+                    if isinstance(x, dict) and "id" in x and ("name" in x or "role" in x):
+                        ids.append(str(x["id"]))
+                    walk(x)
+            elif isinstance(o, dict):
+                for v in o.values():
+                    walk(v)
+        for it in self.items:
+            if it["kind"] == "look":
+                walk(it.get("out"))
+        return list(dict.fromkeys(ids))
+
+    def ask_around(self, person, question, topic, max_others=2):
+        """No answer from this person: the fact may belong to someone else. Plain code asks the same question to
+        the others (Day 3: "notice period" went to support, "target" went to finance; both facts were missed)."""
+        for other in [p for p in self.people() if p.lower() != str(person).lower()][:max_others]:
+            if self.asked >= MAX_QUESTIONS:
+                return
+            self.ask(other, question, topic)
+            if not self.items[-1].get("no_answer") and not self.items[-1].get("repeat_of"):
+                return
+
+    def ask(self, person, question, topic=None):
+        """Ask one question unless it is (nearly) one we already asked that person. True if asked."""
+        if not question or self.asked >= MAX_QUESTIONS:
+            return False
+        words = set(_norm(question).split())
+        for it in self.items:
+            if it["kind"] == "ask" and str(it["person"]).lower() == str(person).lower():
+                old = set(_norm(it["question"]).split())
+                if words and len(words & old) / len(words | old) > 0.75:
+                    return False  # near-duplicate (Day 3: Q6-Q8 were the same question three times)
+        self.asked += 1
+        try:
+            answer = self.world.ask(person, question)
+        except Exception as err:
+            answer = {"error": str(err)[:300]}
+        reply = _reply_text(answer)
+        repeat_of = self.seen_a.get(reply)
+        self.seen_a.setdefault(reply, f"Q{self.asked}")
+        flags = {}
+        if repeat_of:
+            flags["repeat_of"] = repeat_of
+        if _looks_unhelpful(answer):
+            flags["no_answer"] = True
+        self.record({"id": f"Q{self.asked}", "kind": "ask", "person": person, "topic": topic, "question": question,
+                     "answer": answer, **flags})
+        return True
+
+    def verify(self, rules):
+        """Plain-code guard (Day 3: the model once marked "customers who cancel get a full refund" as answered,
+        citing an answer about the COMPANY cancelling). An answered rule keeps that label only if its quote
+        appears word for word in an item it cites; otherwise code downgrades it to open and says why."""
+        text_of = {it["id"]: _norm(json.dumps(it.get("answer", it.get("out")), default=str)) for it in self.items}
+        for r in rules:
+            if r.get("source") != "answered":
+                continue
+            quote = _norm(r.get("quote", ""))
+            cited = [text_of.get(e, "") for e in r.get("evidence", [])]
+            if not quote or not any(quote in c for c in cited):
+                r["source"] = "open"
+                r["checked"] = "downgraded by code: quote not found in the cited evidence"
+            else:
+                r["checked"] = "quote found in cited evidence"
+        return self.second_reading(rules)
+
+    def second_reading(self, rules):
+        """Model B (another family) reads each answered rule next to its quote: does the quote say exactly this,
+        for the same case? A "no" downgrades the rule to open. If model B can't be reached, rules stay as they are
+        and the mold says so (never silently)."""
+        todo = [r for r in rules if r.get("source") == "answered"]
+        if not todo:
+            return rules
+        listing = "\n".join(f'{r["id"]}: RULE: {r["rule"]}\n    QUOTE: {r.get("quote", "")}' for r in todo)
+        try:
+            out = llm.chat("B", [
+                {"role": "system", "content": "You check rules against the quotes they rest on. For each id, answer true only if "
+                 "the quote states that rule for the SAME case and the same amounts (a quote about the company cancelling "
+                 "does not support a rule about the customer cancelling). Return JSON {\"verdicts\": {\"R1\": {\"supported\": bool, "
+                 "\"why\": \"...\"}, ...}}"},
+                {"role": "user", "content": data_block("rules", listing)}],
+                json_mode=True, required=("verdicts",), purpose="discovery.second_reading", run_id=self.run_id, max_tokens=3000)
+            verdicts = out["data"]["verdicts"]
+        except llm.LLMError as err:
+            for r in todo:
+                r["checked"] += "; second reading NOT done: " + str(err)[:120]
+            return rules
+        for r in todo:
+            v = verdicts.get(r["id"], {})
+            if v.get("supported") is True:
+                r["checked"] += "; model B agrees"
+            else:
+                r["source"] = "open"
+                r["checked"] += f"; downgraded: model B says the quote does not support it ({str(v.get('why', 'no verdict'))[:160]})"
+        return rules
+
+    def write_mold(self):
+        msgs = [
+            {"role": "system", "content": MOLD},
+            {"role": "user", "content": data_block("request", self.order.get("request_text", "")) + "\n\n"
+             + data_block("transcript", self.transcript())},
+        ]
+        mold = llm.chat("A", msgs, json_mode=True, required=("rules",), purpose="discovery.mold",
+                        run_id=self.run_id, max_tokens=4000)["data"]
+        mold["rules"] = self.verify(mold.get("rules", []))
+        mold["_meta"] = {"product_id": self.product_id, "order_id": self.order_id, "run_id": self.run_id,
+                         "conversation": str(self.convo), "made_at": time.time()}
+        self.mold_path.parent.mkdir(parents=True, exist_ok=True)
+        self.mold_path.write_text(json.dumps(mold, indent=2))
+        return mold
+
+
+def _norm(text):
+    return " ".join(str(text).lower().replace("\u2011", "-").replace("\u2019", "'").split())
+
+
+def _reply_text(answer):
+    """The words of an answer, normalised, to notice the same answer coming back."""
+    if isinstance(answer, dict):
+        answer = answer.get("reply") or answer.get("text") or answer.get("answer") or json.dumps(answer, sort_keys=True, default=str)
+    return " ".join(str(answer).lower().split())
+
+
+def _looks_unhelpful(answer):
+    text = json.dumps(answer, default=str).lower()
+    return "error" in text or any(p in text for p in ("not sure", "don't know", "can't help", "no idea", "not my area"))
+
+
+if __name__ == "__main__":
+    import sys
+    if "--fake" not in sys.argv:
+        sys.exit("usage: python3 -m harness.discovery --fake   (start experiments/fake_world.py first)")
+    order = {"order_id": "fake-ord-1", "product_id": "fake-halden", "run_id": "fake-run", "client_name": "Halden Trail (fake)",
+             "request_text": "Handle refund requests from our help desk.",
+             "world": {"mcp_url": "http://localhost:8766/mcp", "factory_token": "fake-factory-token"}}
+    result = Discovery(order).run()
+    print(json.dumps(result, indent=2))

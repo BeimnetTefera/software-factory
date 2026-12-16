@@ -47,9 +47,11 @@ def start(product_id, version, app_dir, extra_env=None, wait_s=20):
     port = _free_port()
     data_dir = Path("var/products") / product_id / "data"  # shared by all versions of this product
     data_dir.mkdir(parents=True, exist_ok=True)
-    env = {**os.environ, "PORT": str(port), "APP_VERSION": version, "PRODUCT_ID": product_id,
+    # Apps are code a model wrote: they get only what they need, never the harness's keys
+    # (model keys, relay key, GitHub token). Anything else must be passed on purpose in extra_env.
+    basics = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TZ") if k in os.environ}
+    env = {**basics, "PORT": str(port), "APP_VERSION": version, "PRODUCT_ID": product_id,
            "DATA_DIR": str(data_dir.resolve()), **(extra_env or {})}
-    env.pop("SIMHOURS_SECRET", None)  # apps never get the harness's secret
     log = open(Path("var/logs") / f"{product_id}-{version}.log", "ab")
     proc = subprocess.Popen(["python3", "-m", "app"], cwd=app_dir, env=env, stdout=log, stderr=subprocess.STDOUT)
     _procs[(product_id, version)] = proc

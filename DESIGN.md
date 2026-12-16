@@ -52,3 +52,45 @@ blue-green deploy. Ledger records every step.
 **Trade-offs:** two model families cost more setup but give an independent second reading of the spec
 (same-model judging shares misreadings and favours its own output). Free APIs locally; `llm.py` switches to
 `SIMHOURS_MODEL_*` in the sandbox.
+
+## v2 — Builder: three roles on LangGraph (Day 2, decided, not built)
+
+**What changed from v1:** the examiner becomes three roles: **test writer** (model B, from the mold, every check
+tagged with its rule id) → **test run** inside the gate (plain code) → **feedback writer** (examiner side of the wall)
+that tells the builder *rule + symptom*, never test values, followed by a plain-code **leak filter**. The stage loop runs as a
+**LangGraph** graph with a SQLite checkpointer (one thread per order). **No Pi:** the builder node is our own small
+coding loop (the model returns files as JSON, our code writes them only inside the product repo and commits).
+Guardrails at every handoff: schema-checked JSON out of every model, untrusted text marked as data, a filesystem wall
+(not a prompt wall) around the checks.
+
+**Why:** user's decisions. Separate test-writing from explaining failures (feedback precise but no leaks);
+LangGraph so a stopped run resumes from the last finished step instead of starting over.
+
+**Trade-off:** LangGraph is a new dependency to learn before Wednesday. A checkpoint is saved *after* a node, so a
+node that crashes halfway runs again from its start: nodes must be safe to repeat (idempotent: same git commit, same app
+start, ledger keyed by run + node + round). The traffic half stays outside the graph (own SQLite, no LangGraph).
+Picture: https://claude.ai/artifact/NvjSz32XLcH4UDhDbR5C7Y (section 4)
+
+## v3 — Builder: LangGraph + Pi (Day 3, decided by user, not built)
+
+**What changed from v2:** the builder node is **Pi** (a coding agent), driven by the LangGraph stage loop, instead of
+our own small coding loop with four file tools. Reverses Day 2's "No Pi". LangGraph stays the orchestrator
+(checkpoint per node, one thread per order); Pi does the coding inside one node.
+
+**Why (user):** Pi is a real coding agent; the builder may need bash for building (install packages, run the app).
+
+**Open problem: keep Pi away from the hidden checks and the harness code.** Turning off Pi's bash closes the easy path
+but is not enough on its own (a read tool can still be given any path, and code Pi writes runs later). Candidate
+layers, to test Thursday:
+1. **Separate Linux user** (strongest, simple): Pi runs as user `builder` that can read/write only the product folder;
+   checks and harness owned by another user with mode 700. Bash can stay on: `cat ../checks/*` → "Permission denied".
+   Works in Saturday's container if the image creates the user.
+2. **Checks exist only during the gate**: written to a temp dir after Pi has exited, deleted after; the app is tested
+   black-box over HTTP, so builder code never has the check files in its process.
+3. **bwrap** (installed here) to mount only the product folder into Pi's view. May be blocked inside Sim Hours'
+   container (unprivileged namespaces): try it, don't depend on it.
+4. Pi's own tool list / hooks (bash off, path guard): only as an extra layer; confirm what Pi actually offers.
+Plus: Pi gets only the model key and the product folder in its environment (deploy.py already strips harness keys).
+
+**Not yet checked:** Pi is not installed (no Node.js inside WSL); how Pi is pointed at Groq / Sim Hours' model service.
+`harness/tools.py` (our wall, 12/12) stays useful as the reference test for whatever Pi's wall becomes.

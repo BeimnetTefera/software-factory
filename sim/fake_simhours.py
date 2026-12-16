@@ -68,12 +68,15 @@ def main():
     order = f"ord-{uuid.uuid4().hex[:8]}"
     t0 = time.time()
     a = call("submit_order", order_id=order, run_id=run, kind="new_product", client_name="Halden Trail",
-             request_text="Handle refund requests from our help desk.", virtual_now="2026-12-16T09:00:00Z")
+             request_text="Handle refund requests from our help desk.", virtual_now="2026-12-16T09:00:00Z",
+             # FAKE_WORLD=1: point the order at experiments/fake_world.py so discovery runs inside the shift
+             **({"world": {"mcp_url": "http://localhost:8766/mcp", "factory_token": "fake-factory-token",
+                           "app_token": "fake-app-token"}} if os.environ.get("FAKE_WORLD") else {}))
     check("accepted fast (< 10 s)", a["accepted"] and time.time() - t0 < 10, f"{time.time() - t0:.2f} s")
     pid = a["product_id"]
     again = call("submit_order", order_id=order, run_id=run, kind="new_product", client_name="Halden Trail")
     check("same order twice = one order", again["product_id"] == pid, again["message"])
-    st = wait_live(order)
+    st = wait_live(order, timeout=240)  # discovery runs first now (about 40-50 s on the fake world)
     check("order reaches live", st["state"] == "live", st["note"])
 
     print("3. deliveries")

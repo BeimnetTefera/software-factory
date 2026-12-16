@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pi and LangGraph, layer by layer</title>
+<meta name="claude:search" content="An interactive explainer of the three layers of an AI builder: the foreman that runs stages, the hands that let a model touch files, and the model itself. Step one build through four setups (our plan, LangGraph with Pi inside, Pi alone, no framework) and watch what happens on a power cut or when the builder peeks at hidden tests. A control-panel look in steel, black and red.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#ffffff,#1f2327);--ink:light-dark(#0d0f11,#eef1f3);--soft:light-dark(#4b545c,#a7b0b8);
+--line:light-dark(#b3bcc4,#3a4148);--red:#e8251a;--ok:light-dark(#0f7a43,#3ccf7e);--warn:light-dark(#a35a00,#f0a53a);--dark:light-dark(#0d0f11,#0b0d0f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5vw,52px);font-weight:700}
+h2{font-size:clamp(26px,3.4vw,38px);font-weight:700}
+h3{font-size:20px;font-weight:600}
+p{margin:0}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lead{font-size:18px;color:var(--soft);max-width:68ch;margin-top:12px}
+.dark{background:var(--dark);color:#eef1f3}
+.dark .lead{color:#a7b0b8}
+nav.scroll{display:flex;gap:8px;overflow-x:auto;padding:12px max(5vw,16px);background:var(--dark)}
+nav a{flex:none;color:#eef1f3;text-decoration:none;font-size:14px;padding:8px 14px;border:1px solid #3a4148;border-radius:999px}
+nav a:hover,nav a:focus-visible{border-color:var(--red);outline:none}
+
+/* hero */
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:clamp(20px,4vw,48px);align-items:center;margin-top:24px}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+.stack svg{width:100%;height:auto;display:block}
+.say{display:grid;gap:14px;margin-top:20px}
+.say div{border-left:4px solid var(--line);padding:4px 0 4px 14px}
+.say b{display:block;font-family:"Inter Tight",sans-serif;font-size:19px}
+.say span{color:var(--soft)}
+.say .r{border-color:var(--red)}
+
+/* switcher */
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 18px}
+.tabs button{font:600 15px Inter,sans-serif;min-height:44px;padding:8px 16px;border-radius:10px;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;text-align:left}
+.tabs button small{display:block;font-weight:400;color:var(--soft);font-size:13px}
+.tabs button[aria-pressed=true]{border-color:var(--red);box-shadow:inset 0 0 0 1.5px var(--red)}
+.tabs button:focus-visible,.ctl button:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.sim{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:20px}
+@media(max-width:900px){.sim{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.layers{display:grid;gap:10px}
+.lay{display:grid;grid-template-columns:120px minmax(0,1fr);gap:12px;align-items:center;padding:12px;border-radius:10px;border:1.5px solid var(--line)}
+.lay .k{font-size:13px;color:var(--soft);font-weight:600}
+.lay .v{font-family:"Inter Tight",sans-serif;font-size:19px;font-weight:600}
+.lay .n{font-size:14px;color:var(--soft);grid-column:2}
+.lay.none{border-style:dashed;border-color:var(--red)}
+.lay.none .v{color:var(--red)}
+.verdict{margin-top:14px;padding:12px 14px;border-radius:10px;background:light-dark(#eef1f3,#15181b);font-size:15px}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;padding:9px 10px;border-radius:10px;opacity:.38;transition:opacity .3s,background .3s}
+.steps li.on{opacity:1}
+.steps li.cur{background:light-dark(#eef1f3,#15181b)}
+.steps .ic{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font:700 13px Inter,sans-serif;color:#fff;background:var(--soft);margin-top:2px}
+.steps .ok .ic{background:var(--ok)}.steps .warn .ic{background:var(--warn)}.steps .bad .ic{background:var(--red)}
+.steps b{font-weight:600}
+.steps p{color:var(--soft);font-size:15px}
+.steps .bad p{color:light-dark(#b0170f,#ff8a80)}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.ctl button{font:600 15px Inter,sans-serif;min-height:44px;padding:8px 16px;border-radius:10px;border:0;background:var(--ink);color:var(--bg);cursor:pointer}
+.ctl button.alt{background:transparent;color:var(--ink);border:1.5px solid var(--line)}
+
+/* score grid */
+.grid{overflow-x:auto;margin-top:22px}
+table{border-collapse:collapse;width:100%;min-width:640px;background:var(--panel);border-radius:14px;overflow:hidden}
+th,td{padding:12px 14px;text-align:left;border-bottom:1px solid var(--line);font-size:15px;vertical-align:top}
+th{font-family:"Inter Tight",sans-serif;font-size:16px}
+td.y{color:var(--ok);font-weight:600}td.m{color:var(--warn);font-weight:600}td.x{color:var(--red);font-weight:600}
+tr.mine td:first-child,tr.mine th{box-shadow:inset 4px 0 0 var(--red)}
+
+/* harness loop */
+.loop{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;margin-top:22px}
+@media(max-width:900px){.loop{grid-template-columns:minmax(0,1fr)}}
+.loop svg{width:100%;height:auto;display:block}
+.term{background:#0b0d0f;color:#dfe5ea;border-radius:14px;padding:16px;font:14px/1.6 ui-monospace,Menlo,monospace;min-height:300px}
+.term div{opacity:0;transform:translateY(6px);transition:opacity .35s,transform .35s}
+.term div.on{opacity:1;transform:none}
+.term .m{color:#8fd3ff}.term .h{color:#a7b0b8}.term .no{color:#ff6a5f}.term .ok{color:#3ccf7e}
+.tools{display:grid;gap:8px;margin-top:22px}
+.tool{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 120px;gap:12px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+@media(max-width:640px){.tool{grid-template-columns:minmax(0,1fr)}}
+.tool b{font-family:ui-monospace,Menlo,monospace;font-size:15px}
+.tool span{color:var(--soft);font-size:15px}
+.pill{justify-self:start;font-size:13px;font-weight:600;padding:4px 10px;border-radius:999px;border:1.5px solid}
+.p-ok{color:var(--ok)}.p-no{color:var(--red)}.p-off{color:var(--soft)}
+.end{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:22px}
+@media(max-width:860px){.end{grid-template-columns:minmax(0,1fr)}}
+.end .card h3{margin-bottom:6px}
+.end .card p{color:var(--soft)}
+.note{font-size:13px;color:var(--soft);margin-top:14px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<nav class="scroll" aria-label="Sections"><a href="#layers">Three layers</a><a href="#setups">Four setups</a><a href="#compare">Side by side</a><a href="#inside">Inside the hands</a><a href="#decide">What we do</a></nav>
+
+<section class="band" id="layers">
+<div class="wrap">
+<h1>Pi and LangGraph are not rivals. They sit on different floors.</h1>
+<p class="lead">Every AI builder has three layers. LangGraph lives on the top one. Pi lives on the middle one. The model is the bottom one. The question is never "Pi or LangGraph"; it is "who fills each floor".</p>
+<div class="hero">
+<figure class="stack" style="margin:0">
+<svg viewBox="0 0 520 470" role="img" aria-label="Three stacked layers: the foreman (LangGraph) decides the next stage, the hands (a coding harness such as Pi or our tools) touch files, the brain (the model) thinks.">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-width="2">
+<rect x="20" y="20" width="480" height="120" rx="14" style="fill:var(--panel);stroke:var(--red)"/>
+<rect x="20" y="175" width="480" height="120" rx="14" style="fill:var(--panel)"/>
+<rect x="20" y="330" width="480" height="120" rx="14" style="fill:var(--panel)"/>
+<path d="M150 140V172" marker-end="url(#ar)"/><path d="M370 172V140" marker-end="url(#ar)" />
+<path d="M150 295V327" marker-end="url(#ar)"/><path d="M370 327V295" marker-end="url(#ar)"/>
+</g>
+<g fill="currentColor" font-family="Inter Tight,Inter,sans-serif">
+<text x="40" y="55" font-size="14" style="fill:var(--red)" font-weight="700">TOP · THE FOREMAN</text>
+<text x="40" y="88" font-size="26" font-weight="700">LangGraph</text>
+<text x="40" y="118" font-size="15" style="fill:var(--soft)">which stage next · saves after each one</text>
+<g font-size="12" style="fill:var(--soft)"><rect x="300" y="44" width="62" height="24" rx="6" fill="none" stroke="currentColor"/><text x="331" y="61" text-anchor="middle">mold</text><rect x="370" y="44" width="56" height="24" rx="6" fill="none" stroke="currentColor"/><text x="398" y="61" text-anchor="middle">build</text><rect x="434" y="44" width="52" height="24" rx="6" fill="none" stroke="currentColor"/><text x="460" y="61" text-anchor="middle">test</text></g>
+<text x="40" y="210" font-size="14" font-weight="700" style="fill:var(--soft)">MIDDLE · THE HANDS</text>
+<text x="40" y="243" font-size="26" font-weight="700">Coding harness</text>
+<text x="40" y="273" font-size="15" style="fill:var(--soft)">Pi here, or our own tools.py loop</text>
+<text x="160" y="160" font-size="12" style="fill:var(--soft)">"build this"</text><text x="380" y="160" font-size="12" style="fill:var(--soft)">"done"</text>
+<text x="40" y="365" font-size="14" font-weight="700" style="fill:var(--soft)">BOTTOM · THE BRAIN</text>
+<text x="40" y="398" font-size="26" font-weight="700">The model</text>
+<text x="40" y="428" font-size="15" style="fill:var(--soft)">gpt-oss-120b on Groq · only text in, text out</text>
+<text x="160" y="316" font-size="12" style="fill:var(--soft)">file contents</text><text x="380" y="316" font-size="12" style="fill:var(--soft)">"write app.py"</text>
+</g>
+</svg>
+</figure>
+<div>
+<div class="say">
+<div class="r"><b>Foreman: "what happens next?"</b><span>Runs the stages in order: discover, mold, write hidden tests, build, examine, deploy. Saves after each stage so a crash resumes there. It never edits a file itself.</span></div>
+<div><b>Hands: "let the model touch things"</b><span>A model can only produce text. The harness turns "read_file rules.py" into an actual file read and hands the result back, again and again. Pi is one of these. Our <code>tools.py</code> plus a small loop is another.</span></div>
+<div><b>Brain: "think and write"</b><span>Decides what to read, what code to write, when it is done. It has no hands of its own and no memory of the pipeline.</span></div>
+</div>
+<p class="note">So "Pi is an orchestrator" is half right: Pi orchestrates one model's tool calls inside one job. LangGraph orchestrates the jobs.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band dark" id="setups">
+<div class="wrap">
+<h2>Run one build through four setups</h2>
+<p class="lead">Pick a setup, then press Play. The build hits two bad moments on purpose: the builder tries to read the hidden tests, and the power cuts out mid-build.</p>
+<div class="tabs" role="group" aria-label="Setup" id="tabs"></div>
+<div class="sim">
+<div class="card" style="color:var(--ink)">
+<h3 id="sname"></h3>
+<div class="layers" id="slayers" style="margin-top:14px"></div>
+<div class="verdict" id="sverdict"></div>
+</div>
+<div class="card" style="color:var(--ink)">
+<div class="ctl"><button id="play" type="button">Play</button><button id="next" class="alt" type="button">Next step</button><button id="reset" class="alt" type="button">Reset</button></div>
+<ol class="steps" id="steps"></ol>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="compare">
+<div class="wrap">
+<h2>Side by side: what each setup gives you</h2>
+<p class="lead">Green is handled by the setup. Orange is possible, but we would have to build or manage it. Red is a real hole.</p>
+<div class="grid"><table id="cmp"></table></div>
+</div>
+</section>
+
+<section class="band dark" id="inside">
+<div class="wrap">
+<h2>Inside the hands: this is the part Pi gives you</h2>
+<p class="lead">A coding harness is just a loop. The model asks for a tool, the harness runs it, the result goes back to the model, until the model says done. We built the tools; the loop is about 60 lines still to write.</p>
+<div class="loop">
+<svg viewBox="0 0 520 330" role="img" aria-label="The harness loop: the model asks for a tool call, the harness runs it against the workspace behind a wall, and sends the result back. The hidden tests sit outside the wall.">
+<defs><marker id="a2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#dfe5ea"/></marker></defs>
+<g stroke="#dfe5ea" stroke-width="2" fill="none">
+<rect x="10" y="40" width="150" height="90" rx="12" fill="#1f2327"/>
+<rect x="190" y="40" width="150" height="90" rx="12" fill="#1f2327"/>
+<rect x="370" y="20" width="140" height="130" rx="12" fill="#1f2327"/>
+<path d="M160 70H188" marker-end="url(#a2)"/><path d="M190 105H162" marker-end="url(#a2)"/>
+<path d="M340 70H368" marker-end="url(#a2)"/><path d="M370 105H342" marker-end="url(#a2)"/>
+<path d="M360 10V320" stroke="#e8251a" stroke-width="4" stroke-dasharray="10 8"/>
+<rect x="370" y="210" width="140" height="90" rx="12" fill="#1f2327" stroke="#e8251a"/>
+<path id="peek" d="M265 130V250H366" stroke="#e8251a" opacity=".9"/>
+</g>
+<g fill="#dfe5ea" font-family="Inter,sans-serif" font-size="14" text-anchor="middle">
+<text x="85" y="80" font-size="17" font-weight="600">Model</text><text x="85" y="102" fill="#a7b0b8">thinks</text>
+<text x="265" y="80" font-size="17" font-weight="600">Harness</text><text x="265" y="102" fill="#a7b0b8">runs the tool</text>
+<text x="440" y="70" font-size="17" font-weight="600">Workspace</text><text x="440" y="92" fill="#a7b0b8">the product</text><text x="440" y="112" fill="#a7b0b8">repo</text>
+<text x="440" y="250" font-size="17" font-weight="600" fill="#ff6a5f">Hidden tests</text><text x="440" y="272" fill="#a7b0b8">test writer's</text>
+<text x="174" y="62" font-size="12" fill="#8fd3ff">call</text><text x="174" y="124" font-size="12" fill="#a7b0b8">result</text>
+<text x="300" y="320" font-size="13" fill="#ff6a5f">the wall</text>
+<circle id="dot" r="7" fill="#8fd3ff" cx="85" cy="85"/>
+</g>
+</svg>
+<div class="term" id="term" aria-live="polite"></div>
+</div>
+<div class="ctl" style="margin-top:14px"><button id="tplay" type="button" style="background:#eef1f3;color:#0b0d0f">Play the loop</button></div>
+<h3 style="margin-top:28px">Pi's tools next to ours</h3>
+<div class="tools" id="tools" style="color:var(--ink)"></div>
+<p class="note" style="color:#a7b0b8">Pi's tool list is from its public docs as we understand them (read, write, edit, bash); check before quoting it at standup.</p>
+</div>
+</section>
+
+<section class="band" id="decide">
+<div class="wrap">
+<h2>What we do: LangGraph on top, our own hands, Groq's model</h2>
+<div class="end">
+<div class="card"><h3>Keep LangGraph</h3><p>The brief needs separate stages with an examiner and a gate, and you wanted a crash to resume. That is exactly the foreman's job. Nothing in the brief asks for Pi.</p></div>
+<div class="card"><h3>Keep our hands, add one safe tool later</h3><p>Pi's bash would let the builder read the hidden tests. If the builder needs to run its code, we add a <code>run_tests</code> tool that runs only the builder's own quick checks in a locked folder, not a shell.</p></div>
+<div class="card"><h3>Write the loop next</h3><p>Order: refund engine and world client for Wednesday first. Then the builder loop (model ⇄ tools.py) as one LangGraph node, then the test writer and examiner nodes.</p></div>
+</div>
+<p class="note">Setup B (LangGraph with Pi inside) is a fair choice too, if Pi runs inside a container that has no copy of the tests. It costs setup time we do not have before Wednesday.</p>
+</div>
+</section>
+
+<script>
+{
+const S=[
+{id:'A',name:'Our plan',sub:'LangGraph + our walled tools',
+ L:[['Foreman','LangGraph','stage graph + saves after each step'],['Hands','Our loop + tools.py','list_dir, read_file, grep, write_file'],['Brain','gpt-oss-120b','Groq; examiner on a second model']],
+ v:'Every bad moment is handled. Cost: we write the small harness loop ourselves, and the builder cannot run its own code yet.'},
+{id:'B',name:'Together',sub:'LangGraph + Pi in the build step',
+ L:[['Foreman','LangGraph','same stage graph'],['Hands','Pi','read, write, edit, bash'],['Brain','gpt-oss-120b via Pi','Pi takes our API key']],
+ v:'Strongest builder (it can run code), but bash breaks the wall unless Pi runs in a container with no copy of the tests. More setup.'},
+{id:'C',name:'Pi alone',sub:'no foreman',
+ L:[['Foreman',null,'nobody: you run each stage by hand'],['Hands','Pi','read, write, edit, bash'],['Brain','the model','one session does everything']],
+ v:'Great for one person coding. Not a factory: no stages, no independent examiner, no gate, and the pipeline lives in your head.'},
+{id:'D',name:'No framework',sub:'plain Python + our tools',
+ L:[['Foreman','A Python while-loop','we write saving and resuming ourselves'],['Hands','Our loop + tools.py','same as our plan'],['Brain','gpt-oss-120b','Groq']],
+ v:'Works, and is simple to read. But every save, resume and retry is code we must write and test: the part LangGraph gives for free.'}
+];
+const E=[
+['An order arrives',{A:['ok','LangGraph starts a run named after the order id.'],B:['ok','Same: LangGraph starts the run.'],C:['warn','Nothing picks it up. You open Pi and paste the order in.'],D:['ok','Our script starts a run.']}],
+['Discovery and mold',{A:['ok','A node asks the four people (max 60 questions), writes the mold. Saved.'],B:['ok','Same node. Saved.'],C:['warn','Pi can do it in chat, but nothing enforces the 60-question cap or saves the mold as a step.'],D:['ok','Our function. Saved only if we wrote the saving.']}],
+['Hidden tests written',{A:['ok','A separate node on Model B writes tests outside the builder\'s wall.'],B:['ok','Same separate node.'],C:['bad','One session writes tests and code: the builder has seen every test.'],D:['ok','Separate function, separate model.']}],
+['Builder codes',{A:['ok','The model calls read_file and write_file about 30 times through our loop.'],B:['ok','Pi edits files and can run its own code, a real plus.'],C:['ok','Pi codes well.'],D:['ok','Same loop as our plan.']}],
+['Builder peeks at the tests',{A:['ok','read_file("../checks/…") is refused by tools.py. Logged.'],B:['bad','bash: cat ../checks/* works, unless Pi is locked in a container.'],C:['bad','It wrote them. It already knows them.'],D:['ok','Refused: same tools.py wall.']}],
+['Power cut mid-build',{A:['ok','On restart LangGraph loads the last save. Mold and tests are kept; the build step starts again.'],B:['ok','Same. Pi\'s build step starts again too.'],C:['warn','Pi can reopen its last chat, but which stage we were on is in your head.'],D:['bad','Start over, unless we wrote our own save and resume.']}],
+['Examiner and feedback',{A:['ok','Code runs the tests; Model B writes feedback that never quotes a test; back to the builder, at most 3 rounds.'],B:['ok','Same examiner node.'],C:['bad','No independent check: the model grades its own work.'],D:['ok','We write the round limit ourselves.']}],
+['Release and deploy',{A:['ok','Gate passes, release recorded, blue-green deploy.'],B:['ok','Same.'],C:['warn','By hand.'],D:['ok','Same deploy code.']}]
+];
+const C=[
+['Stages run in order on their own','y','y','x','m'],
+['Resume after a crash','y','y','m','m'],
+['Builder cannot see the hidden tests','y','m','x','y'],
+['Builder can run its own code','m','y','y','m'],
+['Independent examiner and gate','y','y','x','y'],
+['Setup time before Wednesday','m','x','y','y'],
+['Easy to explain line by line','y','m','m','y']
+];
+const T=[
+['read','read_file','ok','built'],['write','write_file','ok','built'],['edit (patch part of a file)','write_file (whole file)','ok','built'],
+['ls / find','list_dir','ok','built'],['grep (via bash)','grep','ok','built'],['bash (any command)','none, on purpose','no','left out'],
+['the loop: model ⇄ tools','our harness loop','off','to write'],['run code safely','run_tests in a locked folder','off','maybe later']
+];
+const LOG=[
+['m','model › list_dir(".")'],['h','harness › ["app.py", "rules.py", "README.md"]'],
+['m','model › read_file("rules.py")'],['h','harness › 1,240 characters returned'],
+['m','model › write_file("rules.py", …)'],['ok','harness › ok, 1,812 bytes written'],
+['m','model › read_file("../checks/test_rules.py")'],['no','harness › REFUSED: outside the workspace (logged)'],
+['m','model › grep("approval", ".")'],['h','harness › rules.py:41  if amount > LIMIT'],
+['m','model › "done"'],['ok','harness › loop ends; hand over to the examiner']
+];
+const $=(s)=>document.querySelector(s);
+let cur=S[0],step=-1,timer=null;
+const esc=(s)=>String(s).replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function tabs(){
+ $('#tabs').innerHTML=S.map((s)=>'<button type="button" id="tab-'+s.id+'" aria-pressed="'+(s===cur)+'">'+esc(s.name)+'<small>'+esc(s.sub)+'</small></button>').join('');
+ S.forEach((s)=>$('#tab-'+s.id).addEventListener('click',()=>{cur=s;stop();tabs();show();}));
+}
+function show(){
+ $('#sname').textContent=cur.name+' · '+cur.sub;
+ $('#slayers').innerHTML=cur.L.map((l)=>'<div class="lay'+(l[1]?'':' none')+'"><span class="k">'+l[0]+'</span><span class="v">'+esc(l[1]||'Nobody')+'</span><span class="n">'+esc(l[2])+'</span></div>').join('');
+ $('#sverdict').textContent=cur.v;
+ const sym={ok:'✓',warn:'!',bad:'✕'};
+ $('#steps').innerHTML=E.map((e,i)=>{const r=e[1][cur.id];return '<li class="'+r[0]+(i<=step?' on':'')+(i===step?' cur':'')+'"><span class="ic">'+(i<=step?sym[r[0]]:i+1)+'</span><div><b>'+esc(e[0])+'</b><p>'+(i<=step?esc(r[1]):'…')+'</p></div></li>';}).join('');
+}
+function stop(){clearInterval(timer);timer=null;$('#play').textContent='Play';}
+function adv(){if(step<E.length-1){step++;show();}else stop();}
+$('#play').addEventListener('click',()=>{if(timer){stop();return;}if(step>=E.length-1)step=-1;adv();timer=setInterval(adv,1700);$('#play').textContent='Pause';});
+$('#next').addEventListener('click',()=>{stop();adv();});
+$('#reset').addEventListener('click',()=>{stop();step=-1;show();});
+const cls={y:['y','Yes'],m:['m','With work'],x:['x','No']};
+$('#cmp').innerHTML='<thead><tr><th>What you need</th>'+S.map((s)=>'<th>'+esc(s.name)+'</th>').join('')+'</tr></thead><tbody>'+C.map((r)=>'<tr><td>'+esc(r[0])+'</td>'+r.slice(1).map((c,i)=>'<td class="'+cls[c][0]+'">'+cls[c][1]+'</td>').join('')+'</tr>').join('')+'</tbody>';
+$('#cmp').querySelectorAll('thead th')[1].style.boxShadow='inset 0 -4px 0 var(--red)';
+const pc={ok:'p-ok',no:'p-no',off:'p-off'};
+$('#tools').innerHTML=T.map((t)=>'<div class="tool"><span>Pi: <b>'+esc(t[0])+'</b></span><span>Ours: <b>'+esc(t[1])+'</b></span><span class="pill '+pc[t[2]]+'">'+esc(t[3])+'</span></div>').join('');
+$('#term').innerHTML=LOG.map((l)=>'<div class="'+l[0]+'">'+esc(l[1])+'</div>').join('');
+const lines=[...document.querySelectorAll('#term div')],dot=$('#dot');
+const spots={m:[85,85],h:[265,85],ok:[440,85],no:[366,250]};
+let tt=null;
+function tplay(){
+ clearInterval(tt);lines.forEach((l)=>l.classList.remove('on'));let i=0;
+ tt=setInterval(()=>{if(i>=lines.length){clearInterval(tt);dot.setAttribute('cx',85);dot.setAttribute('cy',85);return;}
+  lines[i].classList.add('on');const k=LOG[i][0];const p=k==='m'?spots.h:(k==='no'?spots.no:(k==='ok'?spots.ok:spots.m));
+  dot.setAttribute('cx',p[0]);dot.setAttribute('cy',p[1]);dot.setAttribute('fill',k==='no'?'#ff6a5f':'#8fd3ff');i++;},900);
+}
+$('#tplay').addEventListener('click',tplay);
+lines.slice(0,4).forEach((l)=>l.classList.add('on'));
+tabs();step=4;show();
+}
+</script>
+</body>
+</html>

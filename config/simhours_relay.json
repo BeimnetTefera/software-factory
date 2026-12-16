@@ -1,0 +1,10 @@
+{
+  "_comment": "Sim Hours relay MCP connection (from the registration page). No secret here: the harness reads the key from the SIMHOURS_RELAY_KEY environment variable (.env) and fills it in at connect time.",
+  "url": "https://simhours.10academy.org/api/mcp/relay",
+  "transport": "streamable-http",
+  "headers": {
+    "Authorization": "Bearer ${SIMHOURS_RELAY_KEY}"
+  },
+  "endpoint_name": "sf-harness",
+  "poll": { "tool": "endpoint_inbox_next", "wait_s": 20, "max_parallel_polls": 4, "unacked_redelivery_s": 30 }
+}
