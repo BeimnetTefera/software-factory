@@ -80,6 +80,10 @@ def _routes(role):
 # Day 3: Groq's free tier also allows only 100 requests/DAY per model. A route that said "come back in 14 min"
 # is skipped until then, instead of being asked (and refusing) on every call.
 _skip_until = {}
+# Day 3: several keys can belong to ONE Groq organization, and the daily limit is per organization, not per key
+# (5 keys showed one shared count: 5, 4, 3, 2, 1). The 429 names the organization: rest every key seen in it.
+_org_of = {}       # route name -> organization id, learned from 429 messages
+_org_rest = {}     # (organization, model) -> resting until
 
 
 def _wait_hint(detail):
@@ -136,7 +140,8 @@ def chat(role, messages, *, json_mode=False, required=(), purpose="", run_id="",
         if not key or not base_url:
             last_error = f"{provider}: key or base URL missing"
             continue
-        if _skip_until.get((provider, model), 0) > time.time():
+        if _skip_until.get((provider, model), 0) > time.time() or \
+                _org_rest.get((_org_of.get(provider), model), 0) > time.time():
             last_error = last_error or f"{provider}/{model} resting after a long rate limit"
             continue
         for attempt in range(4):
@@ -161,6 +166,10 @@ def chat(role, messages, *, json_mode=False, required=(), purpose="", run_id="",
                     wait = _wait_hint(detail) or float(err.headers.get("retry-after") or 2 ** attempt)
                     if wait > 60 or "per day" in detail:
                         _skip_until[(provider, model)] = time.time() + min(wait, 3600)
+                        org = re.search(r"organization `([^`]+)`", detail)
+                        if org:
+                            _org_of[provider] = org.group(1)
+                            _org_rest[(org.group(1), model)] = time.time() + min(wait, 3600)
                     if wait > 10 or (left is not None and wait > left - 5):
                         break  # a long wait: the next route is faster than waiting here
                     time.sleep(wait + 0.2)

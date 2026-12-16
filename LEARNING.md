@@ -204,3 +204,6 @@ Test (fake shift, change "up to $250 without approval" sent while tickets flow):
 Broken v2 on purpose (app exits at start): order failed, v2→v3 never switched, old version still live, log says failed. 14-check shift still ALL PASS.
 Open: a failed change's rules stay in changes.json (the client still wants that change; the next version gets it). Unclear changes are not yet asked about (questions are recorded in `unclear`).
 Added: `GROQ_API_KEY_2.._5` in .env; every filled key becomes its own route.
+
+**Groq keys: all 5 work, but they share ONE daily count** (test showed 5, 4, 3, 2, 1 left across the keys): Groq limits per organization, not per key. More keys in one account add no requests. llm.py now reads the organization from the 429 and rests all its keys together.
+**Step 7 built: `harness/trace.py`.** `python3 -m harness.trace r-5` prints one delivery's story in time order: in, version, reads, model call, decision, guards, world calls, answer, seconds. `wh-<id>` does the same for a webhook (copies received, handed over once). `--changeover` prints the timed change-over log; `--list` every delivery; `--export <run_id>` writes `deliveries/<run_id>.jsonl` (the brief's record). It only reads what was already recorded.
