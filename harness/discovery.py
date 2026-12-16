@@ -68,7 +68,11 @@ Return JSON: {"product_summary": "...",
              "evidence": ["Q3", "L1"], "quote": "<exact words copied from the cited answer or document>",
              "reason": "<why this rule, or why this default>"}],
   "open_questions": ["..."],
-  "params": {"approval_limit": <number or null: refunds ABOVE this need a person>, "currency": "<code or null>"}}
+  "params": {"approval_limit": <number or null: refunds ABOVE this need a person>, "currency": "<code or null>",
+             "refund_windows": [{"days": <the LAST day after delivery (delivery day = day 0) on which money may still go back
+                                 to the original payment>, "delivered_from": "<MM-DD or null>", "delivered_to": "<MM-DD or null>"}]
+                               or null when no one stated a window; a dated entry covers only deliveries in that range,
+                               the entry without dates covers every other delivery}}
 source: "answered" = a person said it or a document we read shows it (cite Q/L ids in evidence);
 "default" = nobody said it, we chose it (say why it is the safe choice); "open" = unknown and it matters.
 Money rules must be exact (amounts, limits, who approves). Never invent a fact and mark it answered.
@@ -331,6 +335,7 @@ class Discovery:
             except (TypeError, ValueError):
                 lim = None
         params["approval_limit"] = lim
+        params["refund_windows"] = checked_windows(params.get("refund_windows"), heard, params)
         return params
 
     def verify(self, rules):
@@ -395,6 +400,27 @@ class Discovery:
         self.mold_path.parent.mkdir(parents=True, exist_ok=True)
         self.mold_path.write_text(json.dumps(mold, indent=2))
         return mold
+
+
+def checked_windows(windows, heard, params=None):
+    """Day 3 run 4: the model counted days itself and refunded on day 31, 35 and 43 (3 unsafe moves). Code now blocks a
+    refund past the window, so the window is a number the code acts on: like the approval limit, each "days" must appear
+    in what was heard (an answer, a document, or the change text), else it is dropped. None = no window known."""
+    if not isinstance(windows, list):
+        return None
+    out = []
+    for w in windows:
+        try:
+            days = int(float(w.get("days")))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if not re.search(rf"(?<!\d){days}(?!\d)", heard):
+            if params is not None:
+                params.setdefault("refund_windows_rejected", []).append(f"{days} days not found in any answer or document")
+            continue
+        dates = [w.get(k) if re.fullmatch(r"\d{2}-\d{2}", str(w.get(k) or "")) else None for k in ("delivered_from", "delivered_to")]
+        out.append({"days": days, "delivered_from": dates[0], "delivered_to": dates[1]})
+    return out or None
 
 
 def _norm(text):

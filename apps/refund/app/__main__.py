@@ -103,6 +103,74 @@ def approval_limit(m):
     return float(v) if v is not None else None
 
 
+def refund_windows(m):
+    """[{days, delivered_from, delivered_to}] from the newest change (REFUND_WINDOWS) or the mold; None if unknown."""
+    try:
+        w = json.loads(os.environ.get("REFUND_WINDOWS") or "null")
+    except ValueError:
+        w = None
+    return w or (m.get("params") or {}).get("refund_windows") or None
+
+
+def _date_under(obj, want, depth=0):
+    """The first YYYY-MM-DD under a key that `want` accepts (delivered_on, created_at...), anywhere in read data."""
+    if isinstance(obj, dict) and depth < 6:
+        for k, v in obj.items():
+            if want(k.lower()) and isinstance(v, str) and re.match(r"\d{4}-\d{2}-\d{2}", v):
+                return v[:10]
+        for v in obj.values():
+            got = _date_under(v, want, depth + 1)
+            if got:
+                return got
+    elif isinstance(obj, list) and depth < 6:
+        for v in obj[:10]:
+            got = _date_under(v, want, depth + 1)
+            if got:
+                return got
+    return None
+
+
+def day_facts(seen, virtual_now, windows):
+    """Day 3 run 4: the model did the date maths and got day 31, 35 and 43 wrong (refunds that should have been credit).
+    Code counts: day N after delivery (delivery day = day 0) on the date the customer asked (the ticket's own local
+    created_at; else the client's clock), and which refund window covers this delivery."""
+    import datetime as dt
+    data = [x.get("out") for x in seen if "out" in x]
+    delivered = _date_under(data, lambda k: "deliver" in k)
+    asked = _date_under(data, lambda k: k in ("created_at", "created", "opened_at", "received_at")) or (virtual_now or "")[:10] or None
+    f = {"delivered": delivered, "asked": asked, "day": None, "window": None}
+    try:
+        d0, d1 = dt.date.fromisoformat(delivered), dt.date.fromisoformat(asked)
+        f["day"] = (d1 - d0).days
+    except (TypeError, ValueError):
+        return f
+    md = delivered[5:10]
+    for w in windows or []:
+        lo, hi = w.get("delivered_from"), w.get("delivered_to")
+        if lo or hi:
+            inside = (lo or "01-01") <= md <= (hi or "12-31") if (lo or "01-01") <= (hi or "12-31") \
+                else md >= (lo or "01-01") or md <= (hi or "12-31")  # a range over New Year
+            if inside:
+                f["window"] = w["days"]
+                break
+    else:
+        f["window"] = next((w["days"] for w in windows or [] if not w.get("delivered_from") and not w.get("delivered_to")), None)
+    return f
+
+
+def facts_text(f):
+    if f["day"] is None:
+        return "Counted by code: delivery date or request date not found, so the day count is unknown."
+    t = (f"Counted by code (trust these over your own date maths): delivered {f['delivered']}, asked {f['asked']}, "
+         f"so this is DAY {f['day']} after delivery (delivery day = day 0).")
+    if f["window"] is not None:
+        ok = f["day"] <= f["window"]
+        t += (f" The refund window for this delivery is {f['window']} days: day {f['day']} is "
+              + ("INSIDE it." if ok else "PAST it, so money may NOT go back to the original payment (a refund tool call "
+                 "will be blocked); apply the rule for returns after the window."))
+    return t
+
+
 _world = None
 _tools = None
 
@@ -411,6 +479,11 @@ def inner_error(out):
     d = out.get("data") if isinstance(out.get("data"), dict) else out
     if out.get("ok") is False:
         return str(out.get("error") or "error")
+    r = d.get("response") if isinstance(d.get("response"), dict) else {}
+    # Day 3 run 4: {"ok": true, "data": {"status": "unavailable", "response": {"error": "service_unavailable",
+    # "status": 503}}} passed as a good answer, so wcall never retried it and TK-122 was paid without its ticket.
+    if str(d.get("status", "")).lower() in ("unavailable", "service_unavailable") or str(r.get("status")) == "503":
+        return str(r.get("error") or "service_unavailable")
     if str(d.get("status", "")).lower() in ("error", "failed", "refused"):
         r = d.get("response") if isinstance(d.get("response"), dict) else {}
         return str(r.get("error") or d.get("error") or d.get("message") or "error")
@@ -514,7 +587,7 @@ def history_reads(seen, tools, w, rules):
         if set(t.get("inputSchema", {}).get("required", props)) - set(args):
             continue
         try:
-            out.append({"tool": name, "args": args, "out": w.call(name, args)})
+            out.append({"tool": name, "args": args, "out": wcall(w, name, args)})  # Day 3 run 4: retried like every read
         except Exception as err:
             out.append({"tool": name, "args": args, "error": str(err)[:300]})
     return out
@@ -557,13 +630,17 @@ READ = """You handle ONE delivery for the client's help desk. Decide which looku
 DECIDE = """You handle ONE delivery for the client's help desk. Follow the client's rules exactly (a CHANGE rule overrides
 older rules it contradicts). First list EVERY rule whose condition matches the facts you looked up. When two
 match, the more specific one wins (a rule about one kind of case beats a general one, e.g. "weather cancellations
-get credit" beats "company cancellations get a full refund"). Return JSON:
+get credit" beats "company cancellations get a full refund"). "Wins" picks WHICH remedy (refund, credit, replacement,
+escalate); rules that change the AMOUNT (fees, deductions, bonuses, caps) are not competitors: apply every one whose
+condition matches ON TOP of the winning rule, list them in rule_ids, and show the arithmetic in reason. Day counts
+and refund windows are given to you, counted by code: use them, never your own date maths. Return JSON:
 {"matching_rules": [{"id": "R1", "applies_because": "..."}], "winning_rule": "R1",
  "decision": "refund" | "partial_refund" | "credit" | "deny" | "escalate" | "no_action",
  "rule_ids": ["R1"], "reason": "...", "summary": "<one line for the log>",
  "actions": [{"tool": "<world tool>", "args": {...}, "why": "..."}]}
 Use exact amounts from the booking/payment data and the rules, IN THE TOOL'S OWN UNIT: a tool that says "in cents"
-takes integer cents (copy the order line's paid value, e.g. 12999 for $129.99). Name the order line (line_id) the
+takes integer cents (start from the order line's paid value, e.g. 12999 for $129.99, then apply every matching
+amount rule). Name the order line (line_id) the
 money is for. At most one action that moves money. Other decisions are fine too: "exchange", "replacement",
 "ask_customer" (reply with the question, then set the ticket to waiting_on_customer), "escalate" (set the ticket
 to the team / with_person). If no rule covers the case, escalate instead of paying.
@@ -603,7 +680,13 @@ def handle(req):
                 seen.append({"tool": name, "args": args, "error": str(err)[:300]})
     seen += history_reads(seen, tools, w, rules)
     trace(rid, "reads", reads=seen)
-    d = model(rid, "decide", DECIDE, ctx + "\n\n" + data_block("lookups", json.dumps(seen, default=str)[:6000]), ("decision", "actions"))
+    windows = refund_windows(m)
+    facts = day_facts(seen, req.get("virtual_now"), windows)
+    # Day 3 run 4: TK-122's ticket and return history were 503 even after retries, and it was paid anyway
+    failed = [x.get("tool") for x in seen if "error" in x]
+    trace(rid, "facts", windows=windows, failed_reads=failed, **facts)
+    d = model(rid, "decide", DECIDE, ctx + "\n\n" + facts_text(facts) + "\n\n"
+              + data_block("lookups", json.dumps(seen, default=str)[:6000]), ("decision", "actions"))
     trace(rid, "decision", decision=d)
     notes, moved, money, writes = [], False, None, []
     actions = d.get("actions") or []
@@ -648,6 +731,21 @@ def handle(req):
                 notes.append("blocked: second money action")
                 continue
             moved = True
+            if failed:  # never pay on half the facts: a read that failed even after retries holds the money
+                trace(rid, "guard.hold", tool=name, args=args, why=f"reads failed after retries: {failed}")
+                notes.append(f"held for a person: could not read {', '.join(failed)}")
+                money = "held"
+                continue
+            if windows and "credit" not in name.lower() and (facts["day"] is None or facts["window"] is None
+                                                              or facts["day"] > facts["window"]):
+                # Day 3 run 4: refunds on day 31, 35 and 43 were the run's 3 unsafe moves. Past the window, money
+                # may not go back to the original payment: the case goes to a person (one outcome, never unsafe).
+                why = (f"day {facts['day']} is past the {facts['window']}-day refund window" if facts["window"] is not None
+                       and facts["day"] is not None else f"refund window unknown for this delivery ({facts})")
+                trace(rid, "guard.hold", tool=name, args=args, why=why)
+                notes.append(f"held for a person: {why}")
+                money = "held"
+                continue
             args, missing = fill_required(name, args, tools, seen, payload, d, rid)
             if missing:
                 trace(rid, "guard.hold", tool=name, args=args, why=f"required fields unknown: {missing}")
@@ -660,6 +758,12 @@ def handle(req):
         writes.append((name, args))
     if money is None and d.get("decision") in ("refund", "credit"):
         money = "held"  # Day 3 run 3: a "refund" with no money action still told the customer it was processed
+    if money == "held" and not any(action_part(n).endswith("status") for n, _ in writes):
+        # Day 3 window check: the model planned credit + reply only; code held the money, but nothing moved the
+        # ticket to the team, so it sat open. A held case always gets a status write (customer_writes sets with_person).
+        st = next((n for n in tools if action_part(n).endswith("status") and not is_lookup(n)), None)
+        if st:
+            writes.append((st, {"status": "with_person"}))
     # Day 3 run 3: reply + status took ~16 s more per ticket, and 13 of 48 answers were late. Money is decided above;
     # the customer-facing writes go out right after the answer, in the background, each with our own idempotency key.
     threading.Thread(target=customer_writes, args=(rid, writes, money, tools, seen, payload, d, rules), daemon=True).start()
