@@ -53,7 +53,14 @@ twice, cancel, hours, notice, weather, card, target...); never repeat a question
 Follow-ups: an answer marked REPEAT means that wording only brings back an old fact: if its topic still has an
 unknown case, ask about that case with DIFFERENT key words (e.g. "how much notice" instead of "cancel"); an answer
 about a different case than asked means the person misunderstood: name the exact case plainly. An answer marked
-NO ANSWER may need a different person or different words. Return an empty list when nothing important is left."""
+NO ANSWER may need a different person or different words. Return an empty list when nothing important is left.
+Day 3 real run (4 of 17 rules found): only 2 of 4 people were ever asked, and 22 of 32 answers were a stock line.
+So: EACH PERSON OWNS DIFFERENT TOPICS. Spread questions over EVERY person in the people list, each on their own role
+(finance: approvals, limits, fees, repeat refunds; support lead: late returns, windows, how replies read, missing
+info; operations head: which tickets go to the team, success target; IT: errors, systems, duplicates). When someone
+says "ask me about X", ask them about each X. A person whose answers are all REPEAT/stock lines on a topic does not
+know it: ask someone else, never the same person again on that topic. Rules come numbered (R6, R10...): if numbers
+are missing between the ones found, keep asking the people whose topics are not yet covered."""
 
 MOLD = """Write the MOLD: the rules the app must follow, from the request, what we read and what people answered.
 Return JSON: {"product_summary": "...",
@@ -97,6 +104,13 @@ class Discovery:
             else:
                 rep = (f"  REPEAT of {it['repeat_of']}" if it.get("repeat_of") else "") + ("  NO ANSWER" if it.get("no_answer") else "")
                 lines.append(f"[{it['id']}] asked {it['person']}: {it['question']}\n      answer: {json.dumps(it['answer'], default=str)[:800]}{rep}")
+        asked, stock = {}, self.stock_people()
+        for it in self.items:
+            if it["kind"] == "ask":
+                asked[it["person"]] = asked.get(it["person"], 0) + 1
+        tally = ", ".join(f"{p}: {asked.get(p, 0)} asked, {stock.get(p, 0)} stock/repeat" for p in self.people())
+        if tally:
+            lines.append(f"PEOPLE SO FAR -> {tally}. Ask the people with few questions; stop asking people who only repeat.")
         return "\n".join(lines) or "(nothing yet)"
 
     def tool_menu(self):
@@ -133,6 +147,7 @@ class Discovery:
             for l in todo[: MAX_LOOKS - self.looks]:
                 self.look(l.get("tool", ""), l.get("args") or {}, l.get("why"))
         self.read_all_pages()
+        self.suggested_first()
         # 2. one full round of questions, then follow-up rounds
         for rnd, size in enumerate([FIRST_ROUND] + [FOLLOW_UPS] * FOLLOW_UP_ROUNDS):
             left = MAX_QUESTIONS - self.asked
@@ -161,6 +176,23 @@ class Discovery:
         except Exception as err:  # refused (not a lookup) or failed: recorded, and the model sees why
             out = {"error": str(err)[:300]}
         self.record({"id": f"L{self.looks}", "kind": "look", "tool": tool, "args": args, "out": out, "why": why})
+
+    def suggested_first(self):
+        """Plain code: the world lists each person with suggested questions; ask every person theirs first (Day 3
+        real run: Ivy and Sam were never asked at all)."""
+        def walk(o):
+            if isinstance(o, dict):
+                if o.get("id") and isinstance(o.get("suggested_questions"), list):
+                    yield o["id"], o["suggested_questions"]
+                for v in o.values():
+                    yield from walk(v)
+            elif isinstance(o, list):
+                for x in o:
+                    yield from walk(x)
+        for it in [x for x in self.items if x["kind"] == "look"]:
+            for pid, qs in walk(it.get("out")):
+                for q in qs[:3]:
+                    self.ask(pid, q, "suggested")
 
     def read_all_pages(self, most=12):
         """Plain code: for a list tool with a matching read tool (policy_list -> policy_read(page_id)), read EVERY
@@ -226,10 +258,20 @@ class Discovery:
         hits = [i for i in ids if p.startswith(i.lower()) or i.lower() in p or p.split("_")[0].split(" ")[0] == i.lower().split("_")[0]]
         return hits[0] if len(hits) == 1 else person
 
+    def stock_people(self):
+        """People whose answers keep coming back the same (a stock line): asking them again wastes questions."""
+        n = {}
+        for it in self.items:
+            if it["kind"] == "ask" and it.get("repeat_of"):
+                n[it["person"]] = n.get(it["person"], 0) + 1
+        return n
+
     def ask_around(self, person, question, topic, max_others=2):
         """No answer from this person: the fact may belong to someone else. Plain code asks the same question to
         the others (Day 3: "notice period" went to support, "target" went to finance; both facts were missed)."""
-        for other in [p for p in self.people() if p.lower() != str(person).lower()][:max_others]:
+        stock = self.stock_people()
+        others = sorted([p for p in self.people() if p.lower() != str(person).lower()], key=lambda p: stock.get(p, 0))
+        for other in others[:max_others]:
             if self.asked >= MAX_QUESTIONS:
                 return
             self.ask(other, question, topic)
