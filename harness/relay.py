@@ -115,6 +115,34 @@ def insist(client, tool, args, stop, tries=5):
     return False
 
 
+_workers = threading.BoundedSemaphore(int(os.environ.get("RELAY_WORKERS", "16")))
+
+
+def _work(client, n, item, stop):
+    mid, started, error = item["message_id"], time.time(), None
+    try:
+        with _answered_lock:
+            earlier = _answered.get(mid)
+        if earlier:  # seen before: don't do the work again, repeat the same answer
+            reply = earlier
+        else:
+            try:
+                output, error = handle(item)
+            except Exception as e:  # one bad item must not stop the worker
+                output, error = None, f"harness error: {e}"
+            reply = {"message_id": mid, **({"error": error} if error else {"output": output})}
+            with _answered_lock:
+                _answered[mid] = reply
+        log("out", reply)
+        if not insist(client, "endpoint_reply", reply, stop):
+            log("error", {"poller": n, "error": f"reply for {mid} LOST after retries"})
+        print(f"[poller {n}] {item.get('kind')} {mid} -> {'error' if 'error' in reply else 'ok'} ({time.time() - started:.2f} s)")
+    except Exception as e:
+        log("error", {"poller": n, "error": f"worker for {mid}: {e}"})
+    finally:
+        _workers.release()
+
+
 def poller(client, n, stop):
     wait_s = CONFIG["poll"]["wait_s"]
     backoff = 1
@@ -129,23 +157,10 @@ def poller(client, n, stop):
             log("in", item)
             if not insist(client, "endpoint_inbox_ack", {"message_id": mid}, stop):
                 continue  # not claimed: Sim Hours offers it again after 30 s, so nothing is lost
-            started = time.time()
-            with _answered_lock:
-                earlier = _answered.get(mid)
-            if earlier:  # seen before: don't do the work again, repeat the same answer
-                reply = earlier
-            else:
-                try:
-                    output, error = handle(item)
-                except Exception as e:  # one bad item must not stop the worker
-                    output, error = None, f"harness error: {e}"
-                reply = {"message_id": mid, **({"error": error} if error else {"output": output})}
-                with _answered_lock:
-                    _answered[mid] = reply
-            log("out", reply)
-            if not insist(client, "endpoint_reply", reply, stop):
-                log("error", {"poller": n, "error": f"reply for {mid} LOST after retries"})
-            print(f"[poller {n}] {item.get('kind')} {mid} -> {'error' if error else 'ok'} ({time.time() - started:.2f} s)")
+            # Day 3 dry run: a poller that works the item itself is stuck for the whole delivery (13 s), and a quick
+            # order_status waited behind it past its 10 s deadline. Now: claim, hand to a worker, poll again at once.
+            _workers.acquire()
+            threading.Thread(target=_work, args=(client, n, item, stop), daemon=True).start()
             backoff = 1
         except MCPError as e:
             log("error", {"poller": n, "error": str(e)})

@@ -92,12 +92,19 @@ _world = None
 _tools = None
 
 
+_world_lock = threading.Lock()
+
+
 def world():
+    """Day 3 dry run: two tickets at the same moment, one saw the client set but the tool list not yet loaded.
+    Now one thread sets up both, and the client is published only once complete."""
     global _world, _tools
-    if _world is None:
-        _world = Client(os.environ["WORLD_URL"], os.environ["APP_TOKEN"], name=f"app-{PRODUCT}-{VERSION}")
-        _tools = {t["name"]: t for t in _world.tools()}
-    return _world, _tools
+    with _world_lock:
+        if _world is None:
+            c = Client(os.environ["WORLD_URL"], os.environ["APP_TOKEN"], name=f"app-{PRODUCT}-{VERSION}")
+            _tools = {t["name"]: t for t in c.tools()}
+            _world = c
+        return _world, _tools
 
 
 def menu(tools):
