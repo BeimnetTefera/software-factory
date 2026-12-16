@@ -221,6 +221,9 @@ def factory_tool(name, a):
         with lock:
             state["questions"] += 1
         q = (a.get("question") or "").lower()
+        if "responsib" in q or "your role" in q:
+            topics = sorted({w for _, _, ws in FACTS[pid] for w in ws[:3]})
+            return ok({"persona_id": pid, "answer": f"I'm {next(p['display_name'] for p in PERSONAS if p['id'] == pid)}. Ask me about {', '.join(topics)}."})
         for fid, text, words in FACTS[pid]:
             if any(w in q for w in words):
                 state["found"].add(fid)

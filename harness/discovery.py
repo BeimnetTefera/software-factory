@@ -55,10 +55,10 @@ unknown case, ask about that case with DIFFERENT key words (e.g. "how much notic
 about a different case than asked means the person misunderstood: name the exact case plainly. An answer marked
 NO ANSWER may need a different person or different words. Return an empty list when nothing important is left.
 Day 3 real run (4 of 17 rules found): only 2 of 4 people were ever asked, and 22 of 32 answers were a stock line.
-So: EACH PERSON OWNS DIFFERENT TOPICS. Spread questions over EVERY person in the people list, each on their own role
-(finance: approvals, limits, fees, repeat refunds; support lead: late returns, windows, how replies read, missing
-info; operations head: which tickets go to the team, success target; IT: errors, systems, duplicates). When someone
-says "ask me about X", ask them about each X. A person whose answers are all REPEAT/stock lines on a topic does not
+So: EACH PERSON OWNS DIFFERENT TOPICS. Every person was first asked who they are and what they are responsible
+for (the INTRO answers in the transcript). Plan from THOSE answers, not from guesses: ask each person about the
+things they said they own, in their own words, and spread questions over EVERY person. When someone says "ask me
+about X", ask them about each X. A person whose answers are all REPEAT/stock lines on a topic does not
 know it: ask someone else, never the same person again on that topic. Rules come numbered (R6, R10...): if numbers
 are missing between the ones found, keep asking the people whose topics are not yet covered."""
 
@@ -103,7 +103,8 @@ class Discovery:
                 continue
             else:
                 rep = (f"  REPEAT of {it['repeat_of']}" if it.get("repeat_of") else "") + ("  NO ANSWER" if it.get("no_answer") else "")
-                lines.append(f"[{it['id']}] asked {it['person']}: {it['question']}\n      answer: {json.dumps(it['answer'], default=str)[:800]}{rep}")
+                tag = "INTRO " if it.get("topic") == "intro" else ""
+                lines.append(f"[{it['id']}] {tag}asked {it['person']}: {it['question']}\n      answer: {json.dumps(it['answer'], default=str)[:800]}{rep}")
         asked, stock = {}, self.stock_people()
         for it in self.items:
             if it["kind"] == "ask":
@@ -177,9 +178,13 @@ class Discovery:
             out = {"error": str(err)[:300]}
         self.record({"id": f"L{self.looks}", "kind": "look", "tool": tool, "args": args, "out": out, "why": why})
 
+    INTRO = ("What is your role, what are you responsible for, and which rules or decisions about our returns "
+             "and refunds do you own? What should the software know from you?")
+
     def suggested_first(self):
-        """Plain code: the world lists each person with suggested questions; ask every person theirs first (Day 3
-        real run: Ivy and Sam were never asked at all)."""
+        """Plain code, before any planned question: every person is asked who they are and what they own (the plan
+        is then made from their own answers, nothing about roles is written into our code), then the questions the
+        world suggests for them. Day 3 real run: Ivy and Sam were never asked at all."""
         def walk(o):
             if isinstance(o, dict):
                 if o.get("id") and isinstance(o.get("suggested_questions"), list):
@@ -189,10 +194,15 @@ class Discovery:
             elif isinstance(o, list):
                 for x in o:
                     yield from walk(x)
+        suggested = {}
         for it in [x for x in self.items if x["kind"] == "look"]:
             for pid, qs in walk(it.get("out")):
-                for q in qs[:3]:
-                    self.ask(pid, q, "suggested")
+                suggested.setdefault(pid, qs)
+        for pid in self.people():
+            self.ask(pid, self.INTRO, "intro")
+        for pid, qs in suggested.items():
+            for q in qs[:3]:
+                self.ask(pid, q, "suggested")
 
     def read_all_pages(self, most=12):
         """Plain code: for a list tool with a matching read tool (policy_list -> policy_read(page_id)), read EVERY
