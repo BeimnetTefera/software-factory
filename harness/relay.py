@@ -118,6 +118,13 @@ def insist(client, tool, args, stop, tries=5):
 _workers = threading.BoundedSemaphore(int(os.environ.get("RELAY_WORKERS", "16")))
 
 
+def _ack(client, mid):
+    try:
+        client.call("endpoint_inbox_ack", {"message_id": mid}, timeout=20)
+    except Exception as e:  # a missed ack only means the item may be offered again; _answered repeats the reply
+        log("error", {"error": f"ack for {mid}: {e}"})
+
+
 def _work(client, n, item, stop):
     mid, started, error = item["message_id"], time.time(), None
     try:
@@ -155,8 +162,10 @@ def poller(client, n, stop):
                 continue  # nothing waiting: poll again
             mid = item["message_id"]
             log("in", item)
-            if not insist(client, "endpoint_inbox_ack", {"message_id": mid}, stop):
-                continue  # not claimed: Sim Hours offers it again after 30 s, so nothing is lost
+            # Day 3, real server: each call took 0.6-11 s (their server, busy). A health check (5 s deadline) waited a
+            # whole call for the ack, then a second one for the reply: 9.3 s, endpoint_timeout. The relay's own
+            # instructions only ask for endpoint_reply before the deadline; the ack now goes alongside, never in front.
+            threading.Thread(target=_ack, args=(client, mid), daemon=True).start()
             # Day 3 dry run: a poller that works the item itself is stuck for the whole delivery (13 s), and a quick
             # order_status waited behind it past its 10 s deadline. Now: claim, hand to a worker, poll again at once.
             _workers.acquire()
