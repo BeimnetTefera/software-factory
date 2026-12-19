@@ -15,11 +15,13 @@ from pathlib import Path
 
 from . import llm, store
 
-PROMPT = """A client sent a CHANGE ORDER for their refund help-desk app. Read it against the current rules and say
+PROMPT = """A client sent a CHANGE ORDER for the app we built for them. Read it against the current rules and say
 exactly what changes. Return JSON:
 {"summary": "<one line>",
  "rules": [{"rule": "<the new rule, plain and complete>", "replaces": ["R2"]}],
- "approval_limit": <number or null: the new amount ABOVE which a refund needs a person, only if the change sets one>,
+ "approval_limit": <number or null: the new amount at or above which EVERY money move needs a person's approval. Only if
+                   the change sets one limit for all cases. A limit for some cases only (one reason, one kind of order,
+                   one customer group) is NOT this: write it as a rule above and leave this null>,
  "refund_windows": [{"days": <LAST day after delivery (day 0) money may go back to the original payment>,
                      "delivered_from": "<MM-DD or null>", "delivered_to": "<MM-DD or null>"}] or null: only if the change
                    sets how long full refunds last. List EVERY window in force after the change (a dated entry covers
