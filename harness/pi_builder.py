@@ -61,6 +61,10 @@ writing any code that reads a result):** every answer is `{{"ok", "data", "error
 `answer["data"]` (e.g. the ticket's customer is `c.call("helpdesk_get_ticket", ...)["data"]["customer"]`); order
 lines are a list of objects. A result whose data says
 `"status": "unavailable"` or 503 is a failure: retry, and never move money on data you could not read.
+What the tools do NOT give you matters too: no tool may link two records (e.g. an order to a subscription), so take
+ids the customer names in the ticket text (e.g. "Subscription LPS-1") and look them up directly. If an amount you need
+(a price, a fee) is in no tool result, look for it in the policy tools if there are any; if it is still missing, hand
+the ticket to a person (escalate) instead of guessing or splitting a total.
 Money is in cents. Money-moving tools take an `idempotency_key`: derive it from the ticket/order so a repeat can't pay twice.
 
 ## The client's rules: mold.json (and changes.json if present)
