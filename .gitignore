@@ -16,3 +16,10 @@ secrets/
 
 # Downloaded tools
 bin/
+
+# Personal learning files (journal, stand-ups, study pages): kept locally, not part of the submission
+LEARNING.md
+STANDUP.md
+PROJECT.md
+docs/*.html
+docs/design-history.md

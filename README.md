@@ -38,7 +38,7 @@ Useful while it runs:
 - **LangGraph** and **langgraph-checkpoint-sqlite** (the build graph and its saves), **Langfuse** SDK (optional tracing).
 - **Pi** coding agent: runs as a separate program; we only call its CLI.
 - The harness code was written with **Claude Code** (an AI coding assistant) as pair programmer, under the
-  author's decisions; the reasoning for each decision is recorded in `LEARNING.md`.
+  author's decisions. The passages behind cited figures and decisions are in `docs/evidence.md`.
 - No other third-party code is copied into the repo. The Python standard library does the rest (HTTP, SQLite, MCP client).
 
 ## Our own parts

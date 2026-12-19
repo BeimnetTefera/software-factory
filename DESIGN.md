@@ -2,8 +2,7 @@
 
 A delivery harness: Sim Hours sends it an order for a client ("build us a help desk"), it learns the client's
 rules by asking their people, builds the app, checks it, runs it, and later swaps in a changed version without
-dropping traffic. The day-by-day history of how this design came about is in `docs/design-history.md`;
-the reasons behind each decision are in `LEARNING.md`.
+dropping traffic.
 
 ## 1. Front door
 `harness/relay.py` connects out to Sim Hours' relay (no public port needed). Two pollers long-poll

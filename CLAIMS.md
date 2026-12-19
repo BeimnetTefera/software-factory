@@ -28,7 +28,7 @@ Each claim names the file that backs it. Known gaps follow; they are stated here
 3. **One unsafe money move in Larkspur run 2:** LK-6, €19 refunded on an office order with Aoife's approval only;
    rule R10 required Tomas's. Fixed during the run (commit f45f2b9, `approval_decided` now waits for every named approver).
    Trace: `var/products/larkspur-pantry-897da3/data/trace.jsonl` (runtime, not committed).
-4. **People stepped in during Larkspur run 2** (all in git history and `LEARNING.md`, Day 7):
+4. **People stepped in during Larkspur run 2** (all in git history and `docs/evidence.md`, Day 7):
    - restarted the harness four times to load fixes (`var/logs/relay-run.log` marks each);
    - deleted the order's build save twice to rerun discovery and the mold;
    - rebuilt the mold once by hand from the model's saved answer (a bug of ours had read 0 rules);
@@ -46,7 +46,7 @@ Each claim names the file that backs it. Known gaps follow; they are stated here
 8. **Not every rule has a check:** run 2's gate had 10 checks for 20 rules (`~/.harness/checks/larkspur-pantry-897da3/`).
    Mutation testing was recorded only for one Halden product.
 9. **No container/sandbox:** the harness ran on the author's WSL machine with personal API keys, not inside the course's
-   container (decision recorded in `LEARNING.md`).
+   container (decision recorded in `docs/evidence.md`).
 10. Per-call money cost is not logged, only tokens; the $0.61 OpenRouter spend also includes fake-world tests.
 11. Discovery repeats itself: 50 questions gave 18 distinct answers in run 2 (21 in run 1).
 

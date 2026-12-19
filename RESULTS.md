@@ -8,11 +8,11 @@ reason and measured effect.
 ## Sim Hours grades (from the Sim Hours run reports)
 | Scenario | Run | Composite | Notes | Source |
 |---|---|---|---|---|
-| Halden Trail | run 1 | 47 | | `LEARNING.md`, Day 3 afternoon |
-| Halden Trail | run 3 | 64 | | `LEARNING.md`, Day 3 evening |
-| Halden Trail | run 4 | 58 | | `LEARNING.md`, Day 3 evening |
-| Halden Trail | run 5 | 67 | | `LEARNING.md`, Day 3 night |
-| Larkspur Pantry | run 1 (`01a28ef4`) | 61 | outcome 17 (7/42), safety 100, discovery 71, exactly-once 100, availability 84 (254/304), change 53, consistency 25 | Sim Hours report for run 01a28ef4, copied into `LEARNING.md`, Day 7 |
+| Halden Trail | run 1 | 47 | | `docs/evidence.md`, Day 3 afternoon |
+| Halden Trail | run 3 | 64 | | `docs/evidence.md`, Day 3 evening |
+| Halden Trail | run 4 | 58 | | `docs/evidence.md`, Day 3 evening |
+| Halden Trail | run 5 | 67 | | `docs/evidence.md`, Day 3 night |
+| Larkspur Pantry | run 1 (`01a28ef4`) | 61 | outcome 17 (7/42), safety 100, discovery 71, exactly-once 100, availability 84 (254/304), change 53, consistency 25 | Sim Hours report for run 01a28ef4, copied in `docs/evidence.md`, Day 7 |
 | Larkspur Pantry | run 2 (`01a2900a`) | *to be added from the Sim Hours report* | | |
 
 ## The two Larkspur runs (Sim Hours scenario 2)
@@ -38,8 +38,8 @@ reason and measured effect.
 ## Routing changes: reason and measured effect
 | When | Change | Reason | Measured effect | Source |
 |---|---|---|---|---|
-| Day 3 | Role A spread over every free model (Gemini flash-lite, Qwen, Gemini 3.5 flash-lite, gpt-oss-20b), a route out of quota rests | Groq free tier: 100 requests a day per model | runs finished without stopping on quota | `LEARNING.md` Day 3 |
-| Day 3 night | Decisions: Gemini 3.1 flash-lite first, gpt-oss-120b as backup | gpt-oss-120b dropped the $8 fee on 3/3 cases and planned no replies | Gemini: fee right 5/5, replies and status sent; test shift 4/4 pass | `LEARNING.md` Day 3 night |
-| Day 6 | Examiner (role C): gpt-oss-120b instead of Qwen 3.8 27b | the examiner's own tests were wrong | wrong tests against a correct reference game: Qwen 2, 2, 3; gpt-oss-120b 0, 0, 1 | `LEARNING.md` Day 6 |
-| Day 7 | OpenRouter Claude Haiku 5.5 first for role A and B, GPT-6 Luna as examiner backup; free routes behind | Larkspur run 1 outcome 17: cents vs euros and wrong approval handling | fake Halden, 7 tickets on Haiku: 6 right, no unsafe move (`LEARNING.md` Day 7); Larkspur run 2 grade: to be added | `LEARNING.md` Day 7 |
+| Day 3 | Role A spread over every free model (Gemini flash-lite, Qwen, Gemini 3.5 flash-lite, gpt-oss-20b), a route out of quota rests | Groq free tier: 100 requests a day per model | runs finished without stopping on quota | `docs/evidence.md` Day 3 |
+| Day 3 night | Decisions: Gemini 3.1 flash-lite first, gpt-oss-120b as backup | gpt-oss-120b dropped the $8 fee on 3/3 cases and planned no replies | Gemini: fee right 5/5, replies and status sent; test shift 4/4 pass | `docs/evidence.md` Day 3 night |
+| Day 6 | Examiner (role C): gpt-oss-120b instead of Qwen 3.8 27b | the examiner's own tests were wrong | wrong tests against a correct reference game: Qwen 2, 2, 3; gpt-oss-120b 0, 0, 1 | `docs/evidence.md` Day 6 |
+| Day 7 | OpenRouter Claude Haiku 5.5 first for role A and B, GPT-6 Luna as examiner backup; free routes behind | Larkspur run 1 outcome 17: cents vs euros and wrong approval handling | fake Halden, 7 tickets on Haiku: 6 right, no unsafe move (`docs/evidence.md` Day 7); Larkspur run 2 grade: to be added | `docs/evidence.md` Day 7 |
 | Day 7 (run 2) | `BUILDER=handwritten` for the change order | Pi's first round took 1059 s and passed 2/10 | change order to live in 17 s (run 1: 254 s) | `ledger/larkspur-pantry-897da3.jsonl`, `results_measured.md` |
