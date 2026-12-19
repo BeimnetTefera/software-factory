@@ -445,7 +445,7 @@ class Discovery:
              + data_block("transcript", self.transcript())},
         ]
         mold = llm.chat("A", msgs, json_mode=True, required=("rules",), purpose="discovery.mold",
-                        run_id=self.run_id, max_tokens=12000)  # run 2: 4000 cut the mold off at 3 rules["data"]
+                        run_id=self.run_id, max_tokens=12000)["data"]  # run 2: 4000 cut the mold off at 3 rules
         mold["rules"] = self.verify(mold.get("rules", []))
         mold["params"] = self.check_params(mold.get("params") or {})
         mold["_meta"] = {"product_id": self.product_id, "order_id": self.order_id, "run_id": self.run_id,
