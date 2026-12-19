@@ -167,6 +167,9 @@ class Discovery:
                     self.looks += 1
                 elif it["kind"] == "ask":
                     self.asked += 1
+                    it.pop("no_answer", None)  # re-judged with today's check, not the one that wrote the file
+                    if _looks_unhelpful(it.get("answer")):
+                        it["no_answer"] = True
                     self.seen_a.setdefault(_reply_text(it.get("answer")), it["id"])
         return self
 
@@ -442,7 +445,7 @@ class Discovery:
              + data_block("transcript", self.transcript())},
         ]
         mold = llm.chat("A", msgs, json_mode=True, required=("rules",), purpose="discovery.mold",
-                        run_id=self.run_id, max_tokens=4000)["data"]
+                        run_id=self.run_id, max_tokens=12000)  # run 2: 4000 cut the mold off at 3 rules["data"]
         mold["rules"] = self.verify(mold.get("rules", []))
         mold["params"] = self.check_params(mold.get("params") or {})
         mold["_meta"] = {"product_id": self.product_id, "order_id": self.order_id, "run_id": self.run_id,
@@ -479,14 +482,20 @@ def _norm(text):
 
 def _reply_text(answer):
     """The words of an answer, normalised, to notice the same answer coming back."""
+    if isinstance(answer, dict) and isinstance(answer.get("data"), dict) and answer["data"].get("reply"):
+        answer = answer["data"]["reply"]  # Sim Hours wraps it: {"ok", "data": {"persona_id", "reply"}, "error", "grade"}
     if isinstance(answer, dict):
         answer = answer.get("reply") or answer.get("text") or answer.get("answer") or json.dumps(answer, sort_keys=True, default=str)
     return " ".join(str(answer).lower().split())
 
 
 def _looks_unhelpful(answer):
-    text = json.dumps(answer, default=str).lower()
-    return "error" in text or any(p in text for p in ("not sure", "don't know", "can't help", "no idea", "not my area"))
+    """Larkspur run 2: every Sim Hours answer carries "error": null, and the old check searched the whole JSON for
+    "error": every answer was NO ANSWER, so discovery saw nothing fresh and stopped after 2 rounds."""
+    if isinstance(answer, dict) and (answer.get("error") or answer.get("ok") is False):
+        return True
+    text = _reply_text(answer)
+    return any(p in text for p in ("not sure", "don't know", "can't help", "no idea", "not my area"))
 
 
 if __name__ == "__main__":
