@@ -34,6 +34,10 @@ reason and measured effect.
 - Per-call money cost is not logged; tokens per call are (`ledger/llm_calls.jsonl`). Cost per delivery can only be
   bounded: $0.61 / 311 deliveries ≈ $0.002 per delivery at most for run 2.
 - Time per stage and per change: `results_measured.md`.
+- **Per build stage, model and cost for each Larkspur run:** `results_measured.md`, "Each build stage". Run 2 computed at
+  OpenRouter list prices: **$0.58 in all, $0.54 of it serving deliveries** (348 app calls), 29 build minutes; Pi's 5 rounds
+  were $0 billed (free Gemini key), $0.11 at list price. The $0.58 is consistent with OpenRouter's own $0.61 total, which also
+  includes the tests before the run.
 
 ## Routing changes: reason and measured effect
 | When | Change | Reason | Measured effect | Source |

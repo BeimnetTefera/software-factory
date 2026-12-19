@@ -1,0 +1,39 @@
+{
+ "source": "GET https://openrouter.ai/api/v1/models (saved 19 Dec 2026)",
+ "pricing_usd_per_token": {
+  "anthropic/claude-haiku-5.5": {
+   "prompt": "0.0000001",
+   "completion": "0.0000005",
+   "web_search": "0.01",
+   "input_cache_read": "0.00000001",
+   "input_cache_write": "0.000000125",
+   "input_cache_write_1h": "0.0000002",
+   "overrides": [
+    {
+     "min_prompt_tokens": 100000,
+     "prompt": "0.0000005",
+     "completion": "0.0000025",
+     "input_cache_read": "0.00000005",
+     "input_cache_write": "0.000000625",
+     "input_cache_write_1h": "0.000001"
+    }
+   ]
+  },
+  "openai/gpt-6-luna": {
+   "prompt": "0.0000001",
+   "completion": "0.0000005",
+   "web_search": "0.01",
+   "input_cache_read": "0.00000001",
+   "input_cache_write": "0.000000125",
+   "overrides": [
+    {
+     "min_prompt_tokens": 272000,
+     "prompt": "0.0000002",
+     "completion": "0.00000075",
+     "input_cache_read": "0.00000002",
+     "input_cache_write": "0.00000025"
+    }
+   ]
+  }
+ }
+}

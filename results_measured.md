@@ -23,7 +23,7 @@ Source: `var/ledger/llm_calls.jsonl` (one line per attempt). Cost: Gemini and Gr
 | Stage | Model | Attempts | OK | Tokens in | Tokens out | Total s |
 |---|---|---|---|---|---|---|
 | app | gemini:gemini-3.1-flash-lite | 951 | 802 | 2218625 | 349551 | 4156 |
-| app | openrouter:anthropic/claude-haiku-5.5 | 349 | 328 | 1731850 | 714653 | 3662 |
+| app | openrouter:anthropic/claude-haiku-5.5 | 369 | 348 | 1809171 | 751387 | 3841 |
 | discovery | groq:openai/gpt-oss-120b | 230 | 109 | 167285 | 54583 | 243 |
 | discovery | gemini:gemini-3.1-flash-lite | 225 | 189 | 708894 | 77832 | 1312 |
 | app | groq:openai/gpt-oss-20b | 137 | 47 | 34720 | 5672 | 68 |
@@ -128,3 +128,69 @@ Source: `var/products/<pid>/changeover.jsonl`.
 | halden-trail-rder-1 | halden-change-1 | 2026-12-16 13:20 UTC | 2026-12-16 13:20 UTC | 4 |
 | larkspur-pantry-897da3 | larkspur-change-1 | 2026-12-19 21:55 UTC | 2026-12-19 21:55 UTC | 17 |
 | larkspur-pantry-cb7a18 | larkspur-change-1 | 2026-12-19 16:07 UTC | 2026-12-19 16:11 UTC | 254 |
+
+## Each build stage, Larkspur runs
+
+### larkspur-pantry-cb7a18
+
+Sources: `ledger/larkspur-pantry-cb7a18.jsonl` (stages, seconds, outcome), `ledger/llm_calls.jsonl` (models and tokens, matched to a stage by time),
+`ledger/openrouter_prices.json` (OpenRouter list prices; Gemini and Groq keys were free, $0 billed),
+`ledger/runs/larkspur-pantry-cb7a18-pi.log` (Pi's rounds). Pi ran on a free Gemini key: billed $0; at list price its rounds cost $0.1553 in total (6 rounds: 29 s exit 0 $0.0194, 56 s exit 0 $0.0343, 70 s exit 0 $0.0377, 33 s exit 0 $0.0246, 45 s exit 0 $0.0213, 30 s exit 0 $0.0180).
+
+| # | Order | Stage | Harness | Model | Outcome | Cost (billed) | Minutes |
+|---|---|---|---|---|---|---|---|
+| 1 | larkspur-order-1 | discover r0 | direct | gemini:gemini-3.1-flash-lite | not recorded (rebuilt line) | $0.0000 | 3.5 |
+| 2 | larkspur-order-1 | mold r0 | direct | gemini:gemini-3.1-flash-lite, gemini:gemini-3.5-flash-lite, groq:openai/gpt-oss-120b | not recorded (rebuilt line) | $0.0000 | 0.1 |
+| 3 | larkspur-order-1 | write_checks r0 | direct | gemini:gemini-3.5-flash-lite, groq:openai/gpt-oss-120b | not recorded (rebuilt line) | $0.0000 | 0.1 |
+| 4 | larkspur-order-1 | implement r0 | pi | google/gemini-3.1-flash-lite-preview (Pi log) | not recorded (rebuilt line) | $0.0000 | 1.0 |
+| 5 | larkspur-order-1 | gate r0 | direct | — | not recorded (rebuilt line) | $0.0000 | 0.0 |
+| 7 | larkspur-order-1 | implement r1 | pi | google/gemini-3.1-flash-lite-preview (Pi log) | not recorded (rebuilt line) | $0.0000 | 1.3 |
+| 8 | larkspur-order-1 | gate r1 | direct | — | not recorded (rebuilt line) | $0.0000 | 0.0 |
+| 10 | larkspur-order-1 | implement r2 | pi | google/gemini-3.1-flash-lite-preview (Pi log) | not recorded (rebuilt line) | $0.0000 | 1.5 |
+| 11 | larkspur-order-1 | gate r2 | direct | — | not recorded (rebuilt line) | $0.0000 | 0.0 |
+| 12 | larkspur-order-1 | release r2 | direct | — | not recorded (rebuilt line) | $0.0000 | 0.8 |
+| 13 | larkspur-change-1 | understand_change r0 | direct | gemini:gemini-3.1-flash-lite, groq:openai/gpt-oss-120b | not recorded (rebuilt line) | $0.0000 | 0.1 |
+| 14 | larkspur-change-1 | write_checks r0 | direct | groq:openai/gpt-oss-120b | not recorded (rebuilt line) | $0.0000 | 0.1 |
+| 15 | larkspur-change-1 | implement r0 | pi | google/gemini-3.1-flash-lite-preview (Pi log) | not recorded (rebuilt line) | $0.0000 | 1.5 |
+| 16 | larkspur-change-1 | gate r0 | direct | — | not recorded (rebuilt line) | $0.0000 | 0.0 |
+| 18 | larkspur-change-1 | implement r1 | pi | google/gemini-3.1-flash-lite-preview (Pi log) | not recorded (rebuilt line) | $0.0000 | 1.3 |
+| 19 | larkspur-change-1 | gate r1 | direct | — | not recorded (rebuilt line) | $0.0000 | 0.0 |
+| 21 | larkspur-change-1 | implement r2 | pi | google/gemini-3.1-flash-lite-preview (Pi log) | not recorded (rebuilt line) | $0.0000 | 1.1 |
+| 22 | larkspur-change-1 | gate r2 | direct | — | not recorded (rebuilt line) | $0.0000 | 0.0 |
+| 23 | larkspur-change-1 | release r2 | direct | — | not recorded (rebuilt line) | $0.0000 | 0.3 |
+| — | all deliveries | serve (app decisions, 369 calls) | app | gemini:gemini-3.1-flash-lite | see deliveries/ | $0.0000 | — |
+| | **All** | | | | | **$0.0000** | **12.8** |
+
+### larkspur-pantry-897da3
+
+Sources: `ledger/larkspur-pantry-897da3.jsonl` (stages, seconds, outcome), `ledger/llm_calls.jsonl` (models and tokens, matched to a stage by time),
+`ledger/openrouter_prices.json` (OpenRouter list prices; Gemini and Groq keys were free, $0 billed),
+`ledger/runs/larkspur-pantry-897da3-pi.log` (Pi's rounds). Pi ran on a free Gemini key: billed $0; at list price its rounds cost $0.1110 in total (5 rounds: 48 s exit 0 $0.0226, 930 s exit 124 $0.0204, 40 s exit 0 $0.0226, 52 s exit 0 $0.0309, 26 s exit 0 $0.0146).
+
+| # | Order | Stage | Harness | Model | Outcome | Cost (billed) | Minutes |
+|---|---|---|---|---|---|---|---|
+| 2 | larkspur-order-1 | discover r0 | direct | openrouter:anthropic/claude-haiku-5.5 | 19 questions | $0.0094 | 2.0 |
+| 3 | larkspur-order-1 | mold r0 | direct | groq:openai/gpt-oss-120b, openrouter:anthropic/claude-haiku-5.5 | 3 rules | $0.0029 | 0.4 |
+| 4 | larkspur-order-1 | write_checks r0 | direct | groq:openai/gpt-oss-120b | 7 checks | $0.0000 | 0.0 |
+| 5 | larkspur-order-1 | implement r0 | pi | google/gemini-3.1-flash-lite-preview | done | $0.0000 | 1.2 |
+| 6 | larkspur-order-1 | gate r0 | direct | — | failed 3/7 | $0.0000 | 0.0 |
+| 9 | larkspur-order-1 | discover r0 | direct | openrouter:anthropic/claude-haiku-5.5 | 50 questions | $0.0216 | 3.1 |
+| 10 | larkspur-order-1 | mold r0 | direct | openrouter:anthropic/claude-haiku-5.5 | 0 rules | $0.0053 | 0.6 |
+| 11 | larkspur-order-1 | write_checks r0 | direct | — | 7 checks | $0.0000 | 0.0 |
+| 13 | larkspur-order-1 | discover r0 | direct | openrouter:anthropic/claude-haiku-5.5 | 50 questions | $0.0050 | 0.5 |
+| 14 | larkspur-order-1 | mold r0 | direct | — | 20 rules (reused) | $0.0000 | 0.0 |
+| 15 | larkspur-order-1 | write_checks r0 | direct | — | 7 checks | $0.0000 | 0.0 |
+| 16 | larkspur-order-1 | implement r0 | pi | google/gemini-3.1-flash-lite-preview | done | $0.0000 | 17.6 |
+| 17 | larkspur-order-1 | gate r0 | direct | — | failed 2/10 | $0.0000 | 0.0 |
+| 19 | larkspur-order-1 | implement r1 | pi | google/gemini-3.1-flash-lite-preview | done | $0.0000 | 1.6 |
+| 20 | larkspur-order-1 | gate r1 | direct | — | failed 2/10 | $0.0000 | 0.0 |
+| 22 | larkspur-order-1 | implement r2 | pi | google/gemini-3.1-flash-lite-preview | done | $0.0000 | 1.2 |
+| 23 | larkspur-order-1 | gate r2 | direct | — | fallback released | $0.0000 | 0.0 |
+| 24 | larkspur-order-1 | release r2 | direct | — | done | $0.0000 | 0.1 |
+| 26 | larkspur-change-1 | understand_change r0 | direct | groq:openai/gpt-oss-120b, openrouter:anthropic/claude-haiku-5.5 | done | $0.0011 | 0.2 |
+| 27 | larkspur-change-1 | write_checks r0 | direct | groq:openai/gpt-oss-120b | 12 checks | $0.0000 | 0.1 |
+| 28 | larkspur-change-1 | implement r0 | hand-written app | — | done | $0.0000 | 0.0 |
+| 29 | larkspur-change-1 | gate r0 | direct | — | no checks (stand-in) | $0.0000 | 0.0 |
+| 30 | larkspur-change-1 | release r0 | direct | — | done | $0.0000 | 0.4 |
+| — | all deliveries | serve (app decisions, 348 calls) | app | openrouter:anthropic/claude-haiku-5.5, openrouter:openai/gpt-6-luna | see deliveries/ | $0.5351 | — |
+| | **All** | | | | | **$0.5804** | **29.1** |
