@@ -71,6 +71,7 @@ CREATE TABLE IF NOT EXISTS money (booking TEXT PRIMARY KEY, request_id TEXT, ver
 CREATE TABLE IF NOT EXISTS pending (approval_key TEXT PRIMARY KEY, booking TEXT, amount REAL, tool TEXT, args TEXT,
                                     request_id TEXT, state TEXT, ts REAL);
 CREATE TABLE IF NOT EXISTS tickets (request_id TEXT PRIMARY KEY, ticket_id TEXT);
+CREATE TABLE IF NOT EXISTS approvers (booking TEXT PRIMARY KEY, need TEXT, got TEXT, rules TEXT);
 """)
 
 
@@ -426,8 +427,20 @@ def ask_approval(request_id, name, args, tools, booking, amount, limit, cents=No
     key = _approval_key(out) or booking
     db("INSERT OR IGNORE INTO pending VALUES (?,?,?,?,?,?,?,?)", key, booking, amount, name, json.dumps(args),
        request_id, "waiting", time.time())
+    if not db("SELECT 1 FROM approvers WHERE booking=?", booking).fetchone():
+        db("INSERT OR IGNORE INTO approvers VALUES (?,?,?,?)", booking, json.dumps(sorted(named_approvers(own))), "[]", own)
     trace(request_id, "world.approval_requested", tool=appr, args=a, out=out, why=why)
     return f"approval requested for {amount:g} on {booking} ({why})"
+
+
+NAMED = re.compile(r"\b([A-Z][a-z]+)(?:'s|\u2019s) (?:approval|sign-?off|ok)|approv\w* (?:by|from) ([A-Z][a-z]+)"
+                   r"|(?:goes|go|sent|escalated) to ([A-Z][a-z]+)|\b([A-Z][a-z]+) (?:must )?(?:approves?|signs? off)")
+
+
+def named_approvers(text):
+    """Larkspur run 2: an office refund needs Tomas's approval (R10), but Aoife's approval came back and the app
+    paid: an unsafe move. Every person the cited rules name as an approver must say yes before money moves."""
+    return {g.lower() for m in NAMED.finditer(text or "") for g in m.groups() if g}
 
 
 def _approval_key(out):
@@ -947,6 +960,27 @@ def approval_decided(rid, payload, tools, m):
     if not approved:
         trace(rid, "approval.rejected", booking=booking)
         return {"status": "handled", "summary": f"approval rejected: no refund on {booking}"}
+    ap = db("SELECT need, got, rules FROM approvers WHERE booking=?", booking).fetchone()
+    if ap:
+        need, got = set(json.loads(ap[0])), set(json.loads(ap[1]))
+        by = str(payload.get("by") or payload.get("approver") or payload.get("decided_by") or "").lower()
+        if by:
+            got.add(by)
+        db("UPDATE approvers SET got=? WHERE booking=?", json.dumps(sorted(got)), booking)
+        missing = sorted(need - got) if need else ([] if by else ["a named approver"])
+        if missing:
+            asked = []
+            for person in missing:
+                line = next((l for l in ap[2].splitlines() if person in l.lower()), ap[2])
+                _ctx.rule_ids = [line.split(" ", 1)[0]] if line else []
+                try:
+                    asked.append(ask_approval(f"{rid}:{person}", tool, args, tools, f"{booking}:{person}", amount, None))
+                except Exception as err:
+                    trace(rid, "world.error", tool="approval", error=str(err))
+                db("UPDATE pending SET booking=? WHERE booking=? AND state='waiting'", booking, f"{booking}:{person}")
+                db("INSERT OR IGNORE INTO approvers VALUES (?,?,?,?)", f"{booking}:{person}", ap[0], json.dumps(sorted(got)), ap[2])
+            trace(rid, "approval.need_more", booking=booking, need=sorted(need), got=sorted(got), asked=asked)
+            return {"status": "handled", "summary": f"approved by {by or 'unknown'}, still needs {', '.join(missing)}: no money yet"}
     note = run_money(rid, tool, args, tools, m, approved=True)
     if " sent on " in note:
         note += close_ticket(rid, row, tools)
