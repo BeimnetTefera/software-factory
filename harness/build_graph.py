@@ -88,9 +88,12 @@ def _order(s):
     return store.get_order(s["order_id"])
 
 
-def _told(kind, order_id):
-    """True if Sim Hours was already told (mark_build_complete / report_change_live) for this order."""
-    return bool(store.row("SELECT 1 FROM events WHERE kind=? AND json_extract(data, '$.order_id')=?", f"{kind}.done", order_id))
+def _told(kind, order_id, product_id):
+    """True if Sim Hours was already told (mark_build_complete / report_change_live) for this order.
+    Larkspur run 2: keyed by order id alone, run 1's "told" (same order id "larkspur-order-1") counted, so run 2's
+    v1 went live and Sim Hours was never told: no tickets for 40 minutes. The product id is new every run."""
+    return bool(store.row("SELECT 1 FROM events WHERE kind=? AND product_id=? AND json_extract(data, '$.order_id')=?",
+                          f"{kind}.done", product_id, order_id))
 
 
 # ------------------------------------------------------------------ steps
@@ -336,12 +339,12 @@ def release(s):
     store.set_order(s["order_id"], state="live", stage="live", note=f"{version} is live", release=rel)
     store.event("order.live", pid, order_id=s["order_id"], version=version)
     if is_change:
-        if not _told("report_change_live", s["order_id"]):
+        if not _told("report_change_live", s["order_id"], pid):
             out = tell_world(o, ("report_change_live", "change_live", "report_change"), rel)
             change.log(pid, s["order_id"], "reported_live" if out is not None else "report_not_sent", version=version)
         if old and old != version:
             threading.Thread(target=_drain, args=(pid, s["order_id"], old), daemon=True).start()
-    elif not _told("mark_build_complete", s["order_id"]):
+    elif not _told("mark_build_complete", s["order_id"], pid):
         tell_world(o, ("mark_build_complete", "build_complete", "mark_complete"), rel)
     return _step("release", s, t0, release=rel)
 
