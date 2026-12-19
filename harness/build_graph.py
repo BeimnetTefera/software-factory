@@ -398,11 +398,18 @@ def app(kind):
     return _apps[first]
 
 
+def _thread(o):
+    """Larkspur run 2: Sim Hours reuses order ids across runs ("larkspur-order-1" every time). Keyed by the order id
+    alone, run 2's order found run 1's FINISHED checkpoint, returned it and built nothing (queued for 14 min).
+    The product id is new for every run, so product + order is unique."""
+    return f"{o['product_id']}/{o['order_id']}"
+
+
 def run(order_id):
     """Run (or resume) one order's build graph. Raises if a step fails; the caller marks the order failed."""
     o = store.get_order(order_id)
     graph = app(o["kind"])
-    cfg = {"configurable": {"thread_id": order_id}}
+    cfg = {"configurable": {"thread_id": _thread(o)}}
     snap = graph.get_state(cfg)
     if snap.next:  # a save exists and the graph had not finished: resume at the step that was running
         store.event("build.resumed", o["product_id"], order_id=order_id, at=list(snap.next))
@@ -426,11 +433,13 @@ def resume_all():
     world whose run had ended (it failed; nothing changed). An old run's order must never be resumed."""
     from .orders import _build
     n = 0
-    for r in store.rows("SELECT order_id, kind, created_at FROM orders WHERE state IN ('queued','building','deploying')"):
+    for r in store.rows("SELECT order_id, product_id, kind, created_at FROM orders WHERE state IN ('queued','building','deploying')"):
         if time.time() - (r["created_at"] or 0) > RESUME_MAX_AGE_S:
             continue
-        if not app(r["kind"]).get_state({"configurable": {"thread_id": r["order_id"]}}).next:
-            continue  # never reached the graph, or already finished
+        snap = app(r["kind"]).get_state({"configurable": {"thread_id": _thread(r)}})
+        if snap.values and not snap.next:
+            continue  # already finished
+        # unfinished, or accepted but never reached the graph (a recent order must not sit in "queued" forever)
         store.event("build.resume_on_start", None, order_id=r["order_id"])
         threading.Thread(target=_build, args=(r["order_id"],), daemon=True).start()
         n += 1
