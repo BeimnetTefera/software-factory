@@ -37,7 +37,7 @@ def main():
                           "first. Every decision should say which part of the policy it rests on.",
              world={"mcp_url": f"{WORLD}/mcp", "factory_token": "fh-factory", "app_token": "fh-app"})
     pid = a["product_id"]
-    st = wait_live(order, timeout=900)
+    st = wait_live(order, timeout=int(__import__("os").environ.get("LIVE_TIMEOUT", "900")))
     check("order live", st["state"] == "live", st)
     s = score()
     print(f"  discovery: facts {s['facts']} {s['facts_found']}, questions {s['questions']}, pages read {s['pages_read']}")
@@ -80,7 +80,7 @@ def main():
     call("submit_order", order_id=ch, run_id=run, kind="change", product_id=pid, virtual_now=NOW,
          request_text="Finance wants to see more refunds: the approval limit drops to $150. Store credit for late returns gets a 10% "
                       "bonus on the credit amount, after the label fee. Everything else stays the same.")
-    st2 = wait_live(ch, timeout=300)
+    st2 = wait_live(ch, timeout=int(__import__("os").environ.get("LIVE_TIMEOUT", "300")))
     urllib.request.urlopen(f"{WORLD}/change").read()
     for _ in range(20):  # the report goes out just after the order shows live
         if any(r["tool"] == "report_change_live" for r in score()["reports"]):

@@ -51,11 +51,21 @@ def _routes(role):
                  for i in range(1, 7)]
     groq_keys = [(name, k) for name, k in groq_keys if k]
     gem = (e("GEMINI_BASE_URL"), e("GEMINI_API_KEY"))
+    # Day 7: one Gemini key carried ~400 calls per run and had hit "exceeded your current quota" before. A second
+    # key (GEMINI_API_KEY_2 or GEMINI_API_KEY2, best from another Google project) becomes its own route, tried next.
+    gem_keys = [("gemini", e("GEMINI_API_KEY"))] + [(f"gemini{i}", e(f"GEMINI_API_KEY_{i}") or e(f"GEMINI_API_KEY{i}"))
+                                                    for i in range(2, 5)]
+    gem_keys = [(name, k) for name, k in gem_keys if k]
     groq = (groq_url, e("GROQ_API_KEY"))  # role B's fallback: first key only
 
     def expand(prov, model):
         if prov == "groq":
             return [(name, groq_url, k, model) for name, k in groq_keys]
+        if prov == "gemini":
+            return [(name, gem[0], k, model) for name, k in gem_keys]
+        if prov == "openrouter":  # Day 7: one paid key ($3 credit), many model families behind one OpenAI-style API
+            k = e("OPENROUTER_API_KEY")
+            return [("openrouter", e("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"), k, model)] if k else []
         return [(prov, *gem, model)]
 
     if role == "A":
@@ -69,12 +79,23 @@ def _routes(role):
         return routes
     if role == "B":
         routes = []
+        if e("MODEL_B_OPENROUTER"):  # Day 7: a paid model first, the free Gemini key behind it
+            routes += expand("openrouter", e("MODEL_B_OPENROUTER"))
         if e("GEMINI_API_KEY"):
             routes.append(("gemini", e("GEMINI_BASE_URL"), e("GEMINI_API_KEY"), e("MODEL_B", "gemini-3.5-flash-lite")))
         if e("MODEL_B_FALLBACK"):
             routes.append(("groq", *groq, e("MODEL_B_FALLBACK")))
         return routes
-    raise LLMError(f"unknown role {role!r} (use 'A' or 'B')")
+    if role == "C":
+        # Day 5 (D5): the examiner that writes the hidden checks must be ANOTHER model family than the builder (Pi
+        # uses Gemini), so it doesn't share the builder's misreadings. Groq only: Qwen first, gpt-oss as backup.
+        # Day 6: gpt-oss-120b first (reasoning "medium"): on the tic-tac-toe mold it wrote 0, 0, 1 wrong tests in 3
+        # tries vs Qwen's 2, 2, 3 (checked against a correct game). Qwen is the backup.
+        routes = expand("groq", e("MODEL_C", "openai/gpt-oss-120b")) + expand("groq", e("MODEL_C_FALLBACK", "qwen/qwen3.8-27b"))
+        if e("MODEL_C_OPENROUTER"):  # Day 7: Groq's free daily limits ran out before; a paid non-Gemini model behind them
+            routes += expand("openrouter", e("MODEL_C_OPENROUTER"))
+        return routes
+    raise LLMError(f"unknown role {role!r} (use 'A', 'B' or 'C')")
 
 
 # Day 3: Groq's free tier also allows only 100 requests/DAY per model. A route that said "come back in 14 min"
@@ -100,7 +121,7 @@ def _post(base_url, key, body, timeout):
         base_url.rstrip("/") + "/chat/completions",
         data=json.dumps(body).encode(),
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
-                 "User-Agent": "harness-llm/1"},
+                 "User-Agent": "harness-llm/1", "X-Title": "delivery-harness"},
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -179,6 +200,8 @@ def chat(role, messages, *, json_mode=False, required=(), purpose="", run_id="",
                     # (failed_generation ""). Give it more room and try again.
                     max_tokens = min(max_tokens * 2, 16000)
                     continue
+                if err.code == 402:  # Day 7: OpenRouter credit used up: rest this route for an hour, go to the next one
+                    _skip_until[(provider, model)] = time.time() + 3600
                 break  # not worth retrying here: try the next route
             except (urllib.error.URLError, TimeoutError, OSError) as err:
                 last_error = f"{provider}: {err!r}"
@@ -197,6 +220,8 @@ def chat(role, messages, *, json_mode=False, required=(), purpose="", run_id="",
             if json_mode:
                 try:
                     result["data"] = json.loads(text)
+                    if isinstance(result["data"], list) and len(result["data"]) == 1 and isinstance(result["data"][0], dict):
+                        result["data"] = result["data"][0]  # Day 7: Gemini wrapped the object in a list 55 times
                     if not isinstance(result["data"], dict):
                         problem = "the answer must be one JSON object"
                     else:
@@ -208,6 +233,9 @@ def chat(role, messages, *, json_mode=False, required=(), purpose="", run_id="",
             _ledger({**row, "ok": problem is None, "seconds": result["seconds"],
                      "tokens_in": result["tokens_in"], "tokens_out": result["tokens_out"],
                      **({"error": problem} if problem else {})})
+            from . import tracing  # Day 6: the same attempt as a Langfuse generation (off without LANGFUSE_* keys)
+            tracing.llm_call(purpose, run_id, msgs, provider, model, text, result["tokens_in"], result["tokens_out"],
+                             result["seconds"], problem)
             if problem is None:
                 return result
             last_error = problem

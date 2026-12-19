@@ -137,10 +137,40 @@ class Discovery:
             self.record({"id": f"E{len(self.items) + 1}", "kind": "error", "error": str(err)[:300]})
             return None
 
+    def resume(self):
+        """Load what this order already looked at and asked, from its own conversation file. Day 5 (D3): the build
+        graph runs a step again if the harness crashed in the middle of it. Without this, discovery would start from
+        zero and ask the same questions again, burning the world's 60-question limit. With it, every question
+        already asked counts against MAX_QUESTIONS and near-duplicates are skipped as before."""
+        self.items, self.looks, self.asked, self.seen_a = [], 0, 0, {}
+        if self.convo.exists():
+            for line in self.convo.read_text().splitlines():
+                try:
+                    it = json.loads(line)
+                except ValueError:
+                    continue
+                if it.get("kind") not in ("look", "ask", "error"):
+                    continue  # e.g. a change order's reading, written to the same folder by change.py
+                it.pop("ts", None)
+                self.items.append(it)
+                if it["kind"] == "look":
+                    self.looks += 1
+                elif it["kind"] == "ask":
+                    self.asked += 1
+                    self.seen_a.setdefault(_reply_text(it.get("answer")), it["id"])
+        return self
+
     def run(self):
+        """Ask, then write the mold (the interim path; the build graph calls gather() and write_mold() as two steps)."""
+        out = self.gather()
+        mold = self.write_mold()
+        return {**out, "rules": len(mold.get("rules", [])), "mold": str(self.mold_path)}
+
+    def gather(self):
         started = time.time()
         self.menu = self.tool_menu()
-        self.looks, self.asked, self.seen_a = 0, 0, {}
+        self.resume()
+        resumed = self.asked
         # 1. look: two rounds, so documents named by the first look (e.g. a people/doc list) get read in the second
         for rnd in range(2):
             plan = self._ask_model(LOOK_PLAN, f"Looks left: {MAX_LOOKS - self.looks}.", ("looks",), "discovery.looks", 2000)
@@ -170,9 +200,8 @@ class Discovery:
                         self.ask_around(person, text, q.get("topic"))
             if new == 0:
                 break
-        mold = self.write_mold()
-        return {"questions": self.asked, "looks": self.looks, "seconds": round(time.time() - started, 1),
-                "rules": len(mold.get("rules", [])), "mold": str(self.mold_path), "conversation": str(self.convo)}
+        return {"questions": self.asked, "resumed_with": resumed, "looks": self.looks,
+                "seconds": round(time.time() - started, 1), "conversation": str(self.convo)}
 
     def look(self, tool, args, why=None):
         self.looks += 1

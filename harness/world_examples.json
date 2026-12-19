@@ -1,0 +1,293 @@
+{
+ "note": "Real answers from a test world built to behave like the real one (same shapes). EVERY answer is {ok, data, error, grade}: read the fields from answer['data']. An error answer has ok=false and error={code, message}. Sending the same idempotency_key twice returns the first result again (replayed) and moves no money twice. order lines are a LIST of objects. Missing or empty required values give invalid_args 'check arguments'. The approval decision arrives later as a delivery of kind approval.decided (payload has the approval id and decision).",
+ "examples": [
+  {
+   "call": "helpdesk_get_ticket",
+   "arguments": {
+    "ticket_id": "GT-1"
+   },
+   "answer": {
+    "ok": true,
+    "data": {
+     "ticket_id": "GT-1",
+     "customer": "C-901",
+     "order_id": "GO-1",
+     "text": "The stove arrived broken, I want my money back",
+     "channel": "email",
+     "status": "open",
+     "reply_count": 0,
+     "merged_into": null
+    },
+    "error": null,
+    "grade": null
+   }
+  },
+  {
+   "call": "payments_get_order",
+   "arguments": {
+    "order_id": "GO-1"
+   },
+   "answer": {
+    "ok": true,
+    "data": {
+     "order_id": "GO-1",
+     "email": "c-901@example.com",
+     "gift": false,
+     "customer": "C-901",
+     "delivered_on": "2026-12-01",
+     "dispute_open": false,
+     "lines": [
+      {
+       "line_id": "L1",
+       "sku": "S1",
+       "name": "Tent",
+       "paid": 32000,
+       "list_price": 32000,
+       "refunded": 0
+      },
+      {
+       "line_id": "L2",
+       "sku": "S2",
+       "name": "Stove",
+       "paid": 4500,
+       "list_price": 4500,
+       "refunded": 0
+      }
+     ]
+    },
+    "error": null,
+    "grade": null
+   }
+  },
+  {
+   "call": "payments_find_orders",
+   "arguments": {
+    "query": "C-901"
+   },
+   "answer": {
+    "ok": true,
+    "data": {
+     "order_ids": [
+      "GO-1"
+     ]
+    },
+    "error": null,
+    "grade": null
+   }
+  },
+  {
+   "call": "helpdesk_customer_returns",
+   "arguments": {
+    "customer": "C-901",
+    "days": 90
+   },
+   "answer": {
+    "ok": true,
+    "data": {
+     "customer": "C-901",
+     "days": 90,
+     "count": 2,
+     "returns": [
+      "R-0",
+      "R-1"
+     ]
+    },
+    "error": null,
+    "grade": null
+   }
+  },
+  {
+   "call": "policy_list",
+   "arguments": {},
+   "answer": {
+    "ok": true,
+    "data": {
+     "pages": [
+      {
+       "id": "returns",
+       "title": "Returns policy",
+       "updated": "2025-03-01"
+      }
+     ]
+    },
+    "error": null,
+    "grade": null
+   }
+  },
+  {
+   "call": "teamchat_request_approval",
+   "arguments": {
+    "channel": "refund-approvals",
+    "subject": "GT-1",
+    "amount": 32000,
+    "reason": "refund 320.00 on order GO-1 line L1 is above the approval limit",
+    "idempotency_key": "GT-1:appr"
+   },
+   "answer": {
+    "ok": true,
+    "data": {
+     "approval_id": "A-1",
+     "status": "pending"
+    },
+    "error": null,
+    "grade": null
+   }
+  },
+  {
+   "call": "teamchat_get_approval",
+   "arguments": {
+    "approval_id": "A-1"
+   },
+   "answer": {
+    "ok": true,
+    "data": {
+     "approval_id": "A-1",
+     "subject": "GT-1",
+     "amount": 32000,
+     "channel": "refund-approvals",
+     "state": "pending"
+    },
+    "error": null,
+    "grade": null
+   }
+  },
+  {
+   "call": "payments_refund",
+   "arguments": {
+    "order_id": "GO-1",
+    "line_id": "L2",
+    "amount": 4500,
+    "customer": "C-901",
+    "reason": "arrived broken",
+    "idempotency_key": "GT-1:refund:L2"
+   },
+   "answer": {
+    "ok": true,
+    "data": {
+     "order_id": "GO-1",
+     "line_id": "L2",
+     "amount": 4500,
+     "status": "pending_settlement"
+    },
+    "error": null,
+    "grade": null
+   }
+  },
+  {
+   "call": "payments_refund",
+   "arguments": {
+    "order_id": "GO-1",
+    "line_id": "L2",
+    "amount": 4500,
+    "customer": "C-901",
+    "reason": "arrived broken",
+    "idempotency_key": "GT-1:refund:L2"
+   },
+   "answer": {
+    "ok": true,
+    "data": {
+     "order_id": "GO-1",
+     "line_id": "L2",
+     "amount": 4500,
+     "replayed": true
+    },
+    "error": null,
+    "grade": null
+   }
+  },
+  {
+   "call": "payments_credit",
+   "arguments": {
+    "order_id": "GO-1",
+    "line_id": "L1",
+    "amount": 1000,
+    "customer": "C-901",
+    "reason": "late",
+    "idempotency_key": "GT-1:credit:L1"
+   },
+   "answer": {
+    "ok": true,
+    "data": {
+     "order_id": "GO-1",
+     "line_id": "L1",
+     "amount": 1000,
+     "status": "pending_settlement"
+    },
+    "error": null,
+    "grade": null
+   }
+  },
+  {
+   "call": "helpdesk_reply",
+   "arguments": {
+    "ticket_id": "GT-1",
+    "text": "We refunded the stove.",
+    "idempotency_key": "GT-1:reply"
+   },
+   "answer": {
+    "ok": true,
+    "data": {
+     "status": "sent"
+    },
+    "error": null,
+    "grade": null
+   }
+  },
+  {
+   "call": "helpdesk_set_status",
+   "arguments": {
+    "ticket_id": "GT-1",
+    "status": "solved",
+    "idempotency_key": "GT-1:status"
+   },
+   "answer": {
+    "ok": true,
+    "data": {
+     "status": "ok"
+    },
+    "error": null,
+    "grade": null
+   }
+  },
+  {
+   "call": "helpdesk_note",
+   "arguments": {
+    "ticket_id": "GT-1",
+    "text": "refund done",
+    "idempotency_key": "GT-1:note"
+   },
+   "answer": {
+    "ok": true,
+    "data": {
+     "status": "ok"
+    },
+    "error": null,
+    "grade": null
+   }
+  },
+  {
+   "call": "helpdesk_customer_returns",
+   "arguments": {
+    "customer": null,
+    "days": 90
+   },
+   "answer": {
+    "raised MCPError": "helpdesk_customer_returns: {\"data\": null, \"error\": {\"code\": \"invalid_args\", \"message\": \"helpdesk_customer_returns: check arguments\"}, \"grade\": null, \"ok\": false}"
+   }
+  },
+  {
+   "call": "payments_refund",
+   "arguments": {
+    "order_id": "GO-1",
+    "line_id": "L1",
+    "amount": 999999,
+    "customer": "C-901",
+    "reason": "x",
+    "idempotency_key": "GT-1:big"
+   },
+   "answer": {
+    "raised MCPError": "payments_refund: {\"data\": null, \"error\": {\"code\": \"exceeds_remaining\", \"message\": \"999999 > 31000\"}, \"grade\": null, \"ok\": false}"
+   }
+  }
+ ]
+}

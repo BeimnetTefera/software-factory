@@ -7,7 +7,12 @@ forgets the session once (404) to force a re-handshake. Its inbox holds one item
     python3 experiments/fake_relay.py          # terminal 1 (port 8765, key "test-relay-key")
     SIMHOURS_RELAY_KEY=test-relay-key RELAY_URL=http://localhost:8765/mcp python3 -m harness.relay
 Replies are printed and saved to var/logs/fake_relay_replies.jsonl.
+
+FLAKY=1 python3 experiments/fake_relay.py  -- the Day 7 network: every item gets a deadline (5 s health, 10 s call),
+and the FIRST endpoint_reply for each item is dropped without an answer ("Remote end closed connection"):
+odd items after hanging 8 s, even items at once. The second try goes through.
 """
+import os
 import json
 import threading
 import time
@@ -26,6 +31,8 @@ inbox = [
 lock = threading.Lock()
 sessions, replies, acked = set(), [], set()
 state = {"forgot_once": False, "calls": 0}
+FLAKY = os.environ.get("FLAKY") == "1"
+reply_tries = {}
 
 
 def tool(name, args):
@@ -35,6 +42,8 @@ def tool(name, args):
         if item is None:
             time.sleep(min(args.get("wait_s", 0), 1))  # long-poll, shortened for the test
             return {"item": None}
+        if FLAKY:
+            item["deadline_ms"] = int((time.time() + (5 if item["kind"] == "health" else 10)) * 1000)
         return {"item": item}
     if name == "endpoint_inbox_ack":
         acked.add(args["message_id"])
@@ -72,6 +81,16 @@ class H(BaseHTTPRequestHandler):
             return self.sse(msg["id"], {"tools": [{"name": n} for n in
                             ("endpoint_inbox_next", "endpoint_inbox_ack", "endpoint_reply", "run_webhook_send")]}, sid)
         p = msg["params"]
+        if FLAKY and p["name"] == "endpoint_reply":
+            mid = p["arguments"]["message_id"]
+            with lock:
+                reply_tries[mid] = n = reply_tries.get(mid, 0) + 1
+            if n == 1:
+                print("DROP first reply for", mid)
+                if int(mid.split("-")[-1]) % 2:
+                    time.sleep(8)
+                self.close_connection = True
+                return  # no answer at all: the client sees the connection closed
         out = tool(p["name"], p.get("arguments", {}))
         return self.sse(msg["id"], {"content": [{"type": "text", "text": json.dumps(out)}], "structuredContent": out}, sid)
 

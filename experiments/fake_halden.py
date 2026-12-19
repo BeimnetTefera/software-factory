@@ -306,9 +306,24 @@ class H(BaseHTTPRequestHandler):
                     state["approvals"][aid]["state"] = v[0]
         if u.path == "/change":
             state["limit"], state["bonus"] = 15000, 0.10
+        if u.path == "/state":  # raw world state, for the gate's checks
+            return self.send(200, json.dumps({k: state[k] for k in ("moves", "status", "replies", "approvals", "unsafe")}, default=str).encode())
         self.send(200, json.dumps(score(), default=str).encode())
 
     def do_POST(self):
+        if self.path == "/seed":  # Day 5: the gate gives the world its own orders/tickets (one examiner check each)
+            d = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            with lock:
+                for name, table in (("orders", ORDERS), ("tickets", TICKETS), ("returns", RETURNS)):
+                    table.clear()
+                    table.update(d.get(name) or {})
+                EXPECT.clear()
+                for k in ("moves", "unsafe", "reports", "errors"):
+                    state[k] = []
+                for k in ("status", "replies", "approvals", "keys"):
+                    state[k] = {}
+                state["limit"] = int(d.get("limit_cents", state["limit"]))
+            return self.send(200, b'{"seeded": true}')
         auth = self.headers.get("Authorization")
         if auth not in (f"Bearer {FACTORY}", f"Bearer {APP}"):
             return self.send(401, b'{"error":"bad token"}')
@@ -349,5 +364,7 @@ class H(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print("fake Halden world on http://localhost:8768/mcp")
-    ThreadingHTTPServer(("127.0.0.1", 8768), H).serve_forever()
+    import os
+    port = int(os.environ.get("FAKE_HALDEN_PORT", "8768"))
+    print(f"fake Halden world on http://localhost:{port}/mcp")
+    ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()

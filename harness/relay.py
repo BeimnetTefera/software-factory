@@ -100,18 +100,34 @@ def handle(item):
 
 
 # ---------------------------------------------------------------- the loop
-def insist(client, tool, args, stop, tries=5):
-    """ack and reply must get through: a handled item without a reply is a missed delivery.
-    Retry a few times (about 15 s in total, well inside the 60-120 s delivery deadline)."""
-    for i in range(tries):
+TRY_TIMEOUT_S = float(os.environ.get("RELAY_TRY_TIMEOUT_S", "6"))
+
+
+def insist(client, tool, args, stop, deadline_ms=None):
+    """The reply must get through: a handled item without a reply is a missed delivery.
+    Day 7 (19 Dec): one endpoint_reply hung 67 s on a lossy network, then the connection dropped
+    ("Remote end closed connection") -- not an MCPError, so it was never retried and deliver was lost.
+    Now: short tries (6 s each, never past the deadline), retry on ANY network error, until the item's deadline."""
+    end = deadline_ms / 1000 if deadline_ms else time.time() + 60
+    i = 0
+    while not stop.is_set():
+        i += 1
+        left = end - time.time()
         try:
-            client.call(tool, args)
+            # at most half the time left: a hung try still leaves room for a second one (5 s health: 2.5 s + 2.5 s)
+            client.call(tool, args, timeout=max(1.5, min(TRY_TIMEOUT_S, left / 2)))
             return True
         except MCPError as e:
-            log("error", {"tool": tool, "try": i + 1, "error": str(e)})
+            log("error", {"tool": tool, "try": i, "error": str(e)})
             if "refused (401" in str(e) or "refused (403" in str(e):
                 return False
-            stop.wait(min(2 ** i, 8))
+            if re.search(r"already|unknown message|not found", str(e), re.I):
+                return True  # an earlier try did arrive (its answer was lost on the way back): done
+        except Exception as e:  # timeouts, dropped connections, DNS, TLS handshakes
+            log("error", {"tool": tool, "try": i, "error": repr(e)})
+        if time.time() + 0.5 >= end:
+            return False  # past the deadline: Sim Hours no longer waits for it
+        stop.wait(min(0.5 * i, 2))
     return False
 
 
@@ -141,9 +157,11 @@ def _work(client, n, item, stop):
             with _answered_lock:
                 _answered[mid] = reply
         log("out", reply)
-        if not insist(client, "endpoint_reply", reply, stop):
+        sent = insist(client, "endpoint_reply", reply, stop, item.get("deadline_ms"))
+        if not sent:
             log("error", {"poller": n, "error": f"reply for {mid} LOST after retries"})
-        print(f"[poller {n}] {item.get('kind')} {mid} -> {'error' if 'error' in reply else 'ok'} ({time.time() - started:.2f} s)")
+        result = ("error" if "error" in reply else "ok") if sent else "LOST (reply never reached Sim Hours)"
+        print(f"[poller {n}] {item.get('kind')} {mid} -> {result} ({time.time() - started:.2f} s)")
     except Exception as e:
         log("error", {"poller": n, "error": f"worker for {mid}: {e}"})
     finally:
@@ -193,7 +211,8 @@ def main():
     if not key:
         sys.exit("SIMHOURS_RELAY_KEY is empty: put the relay key in .env")
     client = Client(os.environ.get("RELAY_URL", CONFIG["url"]), key)  # RELAY_URL: only for the fake relay test
-    for attempt in range(1, 7):  # Day 3: a network hiccup timed out the first connect and the relay quit
+    tries = int(os.environ.get("RELAY_CONNECT_TRIES", "30"))  # Day 6: Sim Hours stalled every handshake for minutes
+    for attempt in range(1, tries + 1):  # Day 3: a network hiccup timed out the first connect and the relay quit
         try:
             info = client.connect()
             tools = client.list_tools()
@@ -204,10 +223,11 @@ def main():
             err = e
         except Exception as e:  # timeouts, DNS, connection reset
             err = e
-        print(f"connect try {attempt} failed ({err}); trying again in {5 * attempt} s", file=sys.stderr)
-        time.sleep(5 * attempt)
+        wait = min(5 * attempt, 30)
+        print(f"connect try {attempt}/{tries} failed ({err}); trying again in {wait} s", file=sys.stderr)
+        time.sleep(wait)
     else:
-        sys.exit(f"could not connect to the relay after 6 tries: {err}")
+        sys.exit(f"could not connect to the relay after {tries} tries: {err}")
     print(f"connected to {info.get('serverInfo', {}).get('name', '?')} "
           f"(protocol {info.get('protocolVersion')}, session {'yes' if client.session else 'none'}); tools: {', '.join(tools)}")
     log("connected", {"server": info, "tools": tools})
@@ -229,4 +249,6 @@ if __name__ == "__main__":
     from . import model_proxy, webhooks
     print(f"model proxy for apps on 127.0.0.1:{model_proxy.start()}")
     webhooks.resume()
+    from . import build_graph
+    print(f"build graphs resumed: {build_graph.resume_all()}")
     main()

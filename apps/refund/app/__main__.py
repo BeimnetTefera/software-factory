@@ -30,6 +30,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from harness.mcp_client import Client
+
+_ctx = threading.local()  # the rule ids of the decision being carried out (for the approval channel)
 from harness.world import is_lookup, mask, pick_field
 
 VERSION = os.environ.get("APP_VERSION", "dev")
@@ -54,8 +56,12 @@ def action_part(name):
 
 
 def in_cents(name, tools):
+    """Day 7 (Larkspur): "Minor units (pence, cent)." sat in the amount FIELD's description, not the tool's: 1400 cents
+    were read as 1400 euros (over the 300 limit, not matched to the 14.00 line, sent to approval as 1400.0)."""
     t = tools.get(name, {})
-    return "cent" in (t.get("description") or "").lower() or any("cent" in k.lower() for k in t.get("inputSchema", {}).get("properties", {}))
+    props = t.get("inputSchema", {}).get("properties", {})
+    text = " ".join([t.get("description") or ""] + [str(v.get("description") or "") for v in props.values() if isinstance(v, dict)]).lower()
+    return bool(re.search(r"\bcents?\b|minor unit|pence", text)) or any("cent" in k.lower() for k in props)
 
 _db_lock = threading.Lock()
 _db = sqlite3.connect(DATA / "app.db", check_same_thread=False, isolation_level=None)
@@ -264,6 +270,25 @@ def numbers_in(obj):
     return out
 
 
+def line_amounts(obj):
+    """price x k for k = 1..qty of every order line ({"price": "12.50", "qty": 4} -> 12.5, 25, 37.5, 50)."""
+    out = set()
+    if isinstance(obj, dict):
+        price = next((obj[k] for k in ("price", "unit_price", "amount") if k in obj), None)
+        qty = next((obj[k] for k in ("qty", "quantity", "count") if k in obj), None)
+        try:
+            p, q = float(str(price).replace(",", "")), int(float(qty))
+            out |= {round(p * k, 2) for k in range(1, min(q, 20) + 1)}
+        except (TypeError, ValueError):
+            pass
+        for v in obj.values():
+            out |= line_amounts(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            out |= line_amounts(v)
+    return out
+
+
 def rule_numbers(div):
     """Fees and percentages written in the client's rules (mold + change orders), in the tool's unit."""
     text = rules_text(*mold())
@@ -281,7 +306,12 @@ def traceable(amount, lookups, div=1):
     fees, pcts = rule_numbers(div)
     mults = {1, 0.75, 0.5, 0.25} | {1 + p / 100 for p in pcts} | {1 - p / 100 for p in pcts} | {p / 100 for p in pcts}
     tol = 1.0 if div == 100 else 0.005  # a cent of rounding
-    for n in numbers_in(data):
+    nums = set(numbers_in(data))
+    lines = line_amounts(data)  # Day 7: "3 meals missing" = 3 x the 12.50 line, not a number anywhere in the data
+    nums |= lines
+    if div == 100:  # Day 7: order lines give "14.00" (euros) while the tool takes 1400 (cents)
+        nums |= {round(n * 100, 2) for n in numbers_in(data) | lines if n != int(n) or n < 1000}
+    for n in nums:
         if n <= 0:
             continue
         for fee in fees | {0}:
@@ -294,13 +324,20 @@ def traceable(amount, lookups, div=1):
     return False
 
 
-def run_money(request_id, name, args, tools, m, approved=False, lookups=None):
+def run_money(request_id, name, args, tools, m, approved=False, lookups=None, needs_approval=False):
     """The only path by which this app moves money. Returns a short note for the summary."""
     raw, booking = raw_amount(args), booking_of(args, request_id)
     div = 100 if in_cents(name, tools) else 1  # Day 3, real run: 25000 cents was compared with a $250 limit
     if raw is None or raw <= 0:
         trace(request_id, "guard.block", tool=name, args=args, why="no positive amount")
         return "blocked: no positive amount"
+    if div == 100 and lookups is not None and not traceable(raw, lookups, div) and traceable(round(raw * 100), lookups, div):
+        # Day 7: Haiku asked for 320.0 on a cents tool (the order said 32000): the model gave major units. Still
+        # checked against the order data, so a made-up amount stays blocked.
+        trace(request_id, "guard.units", tool=name, was=raw, now=round(raw * 100))
+        args = {**args, **{k: round(raw * 100) for k, v in args.items() if any(x in k.lower() for x in AMOUNT_KEYS)
+                            and isinstance(v, (int, float, str)) and str(v).replace(".", "", 1).isdigit()}}
+        raw = round(raw * 100)
     amount = raw / div
     if lookups is not None and not traceable(raw, lookups, div):
         trace(request_id, "guard.block", tool=name, args=args, why=f"amount {raw:g} not found in the looked-up order/payment data")
@@ -310,7 +347,9 @@ def run_money(request_id, name, args, tools, m, approved=False, lookups=None):
         trace(request_id, "guard.block", tool=name, args=args, why=f"booking {booking} already {done[0]} (request {done[1]})")
         return f"blocked: booking {booking} already refunded"
     limit = approval_limit(m)
-    if not approved and (limit is None or amount > limit):
+    # Day 7: CHANGE2 "missing items over 20 need Aoife's approval" sat under the 300 code limit; when the decision
+    # itself asked for an approval (a rule said so), code asks for it too, whatever the number limit says.
+    if not approved and (needs_approval or limit is None or amount >= limit):
         try:
             return ask_approval(request_id, name, args, tools, booking, amount, limit, raw if div == 100 else None)
         except Exception as err:  # Day 3, real run: a failed approval request crashed the delivery (deferred)
@@ -356,11 +395,15 @@ def ask_approval(request_id, name, args, tools, booking, amount, limit, cents=No
     schema = tools[appr].get("inputSchema", {})
     a = {}
     m_rules = rules_text(*mold())
-    chan = re.search(r"#[\w-]+", m_rules)
+    # Day 7: office orders go to #office-orders (R6), missing items over 20 to #accounts (CHANGE2): the channel named
+    # by the rules this decision used, else the first one in the rules. The world wants it without the "#".
+    ids = set(getattr(_ctx, "rule_ids", []) or [])
+    own = "\n".join(l for l in m_rules.splitlines() if l.split(" ", 1)[0] in ids)
+    chan = re.search(r"#[\w-]+", own) or re.search(r"#[\w-]+", m_rules)
     order = booking.split(":")[0]
     for field, value in ((pick_field(schema, ["amount_cents", "cents"]), round(amount * 100)),
                          (pick_field(schema, ["amount", "value"]), int(cents) if cents is not None else amount),
-                         (pick_field(schema, ["channel"]), chan.group(0) if chan else "#approvals"),
+                         (pick_field(schema, ["channel"]), (chan.group(0) if chan else "#approvals").lstrip("#")),
                          (pick_field(schema, ["subject"]), order),
                          (pick_field(schema, list(BOOKING_KEYS)), order),
                          (pick_field(schema, ["reason", "note", "summary", "description"]), f"Refund {amount:g} on {booking}: {why}"),
@@ -502,6 +545,8 @@ def wcall(w, name, args, tries=3):
     """Every world call: retries a "service unavailable" (Sam, IT: the help desk sometimes returns 503, repeat the same
     call with the same idempotency key), and raises ToolError on an error hidden inside an ok answer."""
     last = None
+    if isinstance(args.get("channel"), str) and args["channel"].startswith("#") and not APPROVAL.search(name):
+        args = {**args, "channel": args["channel"][1:]}  # Day 7: teamchat_post "#office-orders" -> channel_unknown
     for i in range(tries):
         try:
             out = w.call(name, args)
@@ -718,6 +763,8 @@ def handle(req):
               + data_block("lookups", json.dumps(seen, default=str)[:6000]), ("decision", "actions"))
     trace(rid, "decision", decision=d)
     notes, moved, money, writes = [], False, None, []
+    asked_approval = False
+    _ctx.rule_ids = list(d.get("rule_ids") or [])
     actions = d.get("actions") or []
     if d.get("decision") in ("deny", "no_action") and not d.get("rule_ids"):
         # Day 3: with no rule for a case, the model denied a refund and told the customer, citing nothing.
@@ -749,6 +796,7 @@ def handle(req):
             mapped = fill_order_line(mapped, tools[refund].get("inputSchema", {}), seen, payload)
             trace(rid, "plan.approval_as_refund", asked=name, args=args, becomes=refund, mapped=mapped)
             name, args = refund, mapped
+            asked_approval = True
         if is_money(name, args):
             kind = d.get("decision", "")
             if (kind == "credit") != ("credit" in name.lower()):
@@ -780,7 +828,7 @@ def handle(req):
                 trace(rid, "guard.hold", tool=name, args=args, why=f"required fields unknown: {missing}")
                 note = f"held for a person: {name} needs {', '.join(missing)}"
             else:
-                note = run_money(rid, name, args, tools, m, lookups=seen)
+                note = run_money(rid, name, args, tools, m, lookups=seen, needs_approval=asked_approval)
             notes.append(note)
             money = "sent" if " sent on " in note else "waiting" if note.startswith("approval requested") else "held"
             continue
@@ -828,6 +876,12 @@ def customer_writes(rid, writes, money, tools, seen, payload, d, rules):
         if "status" in props and action_part(name).endswith("status"):
             if money == "held":
                 args["status"] = "with_person"
+            allowed = props["status"].get("enum") if isinstance(props.get("status"), dict) else None
+            if allowed and args.get("status") not in allowed:  # Day 7: "with_person" was refused (open/pending/solved/closed)
+                want = str(args.get("status", "")).lower()
+                args["status"] = next((x for x in allowed if x == want), None) or next(
+                    (x for x in allowed if x in ("solved", "resolved", "closed") and re.search(r"solv|resolv|done|close", want)), None) or next(
+                    (x for x in allowed if x in ("pending", "on_hold", "hold", "open")), allowed[0])
             elif money == "waiting":
                 trace(rid, "plan.skip", tool=name, why="waiting for approval: the ticket stays open until it is decided")
                 continue

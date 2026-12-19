@@ -102,51 +102,17 @@ def _build(order_id):
 
 
 def _build_one(order_id):
-    from . import change
+    """Day 5 (D2): the build runs as a LangGraph graph with a checkpoint after every step (harness/build_graph.py).
+    A failed step marks the order failed; for a change the old version stays live (switch never moved)."""
+    from . import build_graph, change
     o = store.get_order(order_id)
     pid = o["product_id"]
-    is_change = o["kind"] == "change"
     try:
-        if is_change:
-            p = store.get_product(pid)
-            if not p:
-                raise RuntimeError("the product's first build failed before it was registered; nothing to change")
-            old = p["live_version"]
-            n = _next_version(pid)
-            change.log(pid, order_id, "received", text=(o.get("request_text") or "")[:300], live=old)
-            store.set_order(order_id, state="building", stage="analyse", note="reading the change order")
-            got = change.understand(o)
-            change.log(pid, order_id, "understood", summary=got.get("summary"), rules=len(got["rules"]),
-                       approval_limit=got.get("approval_limit"), how=got["how"], unclear=got.get("unclear"))
-        else:
-            store.add_product(pid, o["run_id"], o["client_name"], store.unj(o["world"]))
-            n, old = _next_version(pid), None
-        version = f"v{n}"
-        if not is_change:
-            _discover(o)
-        app_dir, env, notes = _app_for(pid)
-        store.set_order(order_id, state="building", stage="implement", note=notes)
-        store.set_order(order_id, state="deploying", stage="deploy", note=f"starting {version} beside the live one")
-        deploy.start(pid, version, app_dir, extra_env=env)
-        if is_change:
-            change.log(pid, order_id, "healthy", version=version, beside=old)
-        deploy.switch(pid, version)  # refuses unless the new version is healthy right now
-        if is_change:
-            change.log(pid, order_id, "switched", frm=old, to=version)
-        release = {"product_id": pid, "version": version, "repo_url": None, "commit_sha": None, "notes": notes}
-        store.set_order(order_id, state="live", stage="live", note=f"{version} is live", release=release)
-        store.event("order.live", pid, order_id=order_id, version=version)
-        if is_change:
-            out = tell_world(o, ("report_change_live", "change_live", "report_change"), release)
-            change.log(pid, order_id, "reported_live" if out is not None else "report_not_sent", version=version)
-            if old and old != version:
-                threading.Thread(target=_drain, args=(pid, order_id, old), daemon=True).start()
-        else:
-            tell_world(o, ("mark_build_complete", "build_complete", "mark_complete"), release)
+        build_graph.run(order_id)
     except Exception as e:
         store.set_order(order_id, state="failed", stage="error", note=str(e))
         store.event("order.failed", pid, order_id=order_id, error=traceback.format_exc())
-        if is_change:  # v1 is still live: deploy.switch never moved the pointer to a broken version
+        if o["kind"] == "change" and store.get_product(pid):
             change.log(pid, order_id, "failed", error=str(e)[:300], still_live=store.get_product(pid)["live_version"])
 
 

@@ -9,6 +9,7 @@ Step 1 is atomic: "INSERT OR IGNORE" lets exactly one copy of a request_id in, e
 copies arrive at the same instant. The second copy waits for the first copy's answer.
 """
 import json
+import os
 import threading
 import time
 import urllib.request
@@ -27,8 +28,9 @@ def deliver(args):
     req = {"request_id": request_id, "kind": args.get("kind", ""), "virtual_now": args.get("virtual_now"),
            "payload": args.get("payload") or {}}
     budget = float(product["deadline_s"] or 60) - MARGIN_S
-    if args.get("_deadline_ms"):  # the relay passes the item's own deadline: answer 5 s before it (reply needs time)
-        budget = float(args["_deadline_ms"]) / 1000 - time.time() - 5
+    if args.get("_deadline_ms"):  # the relay passes the item's own deadline: answer before it, the reply needs time
+        # Day 7 (Larkspur): 5 s was too little; 50 answers ready at 50-55 s never reached Sim Hours over a slow link
+        budget = float(args["_deadline_ms"]) / 1000 - time.time() - float(os.environ.get("REPLY_MARGIN_S", "20"))
 
     # Step 1: the order book. Only one copy of a request_id can insert the row.
     first = store.execute("""INSERT OR IGNORE INTO deliveries (product_id, request_id, kind, virtual_now, payload,

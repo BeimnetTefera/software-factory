@@ -187,5 +187,7 @@ if __name__ == "__main__":
     port = int(os.environ.get("PORT", "8080"))
     from . import model_proxy
     print(f"model proxy for apps on 127.0.0.1:{model_proxy.start()}")
+    from . import build_graph
+    print(f"build graphs resumed: {build_graph.resume_all()}")
     print(f"front door listening on http://localhost:{port}/mcp")
     ThreadingHTTPServer(("0.0.0.0", port), FrontDoor).serve_forever()
