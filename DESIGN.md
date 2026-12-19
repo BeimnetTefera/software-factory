@@ -22,7 +22,7 @@ until the item's own deadline (health 5 s, call 10 s, deliver 60 s), because a l
    ids, and a quote. Code checks the quote really is in the cited answer (otherwise downgraded to open);
    model B, a different model family, reads each rule against its quote a second time. Numbers the app's code acts on
    (approval limit, refund windows) must appear in what was heard, or they are set to null and the safe default
-   applies (every refund waits for a person). Result: `var/products/<product>/mold.json`, copied into the product repo.
+   applies (every refund waits for a person). Result: `var/products/<product>/mold.json`, copied into the product repo and into `conversations/<product>/mold.json`.
 
 ## 3. Stages, routing and why
 The build is a LangGraph graph (`harness/build_graph.py`), saved after every step in `var/graph.db`
@@ -31,7 +31,10 @@ The build is a LangGraph graph (`harness/build_graph.py`), saved after every ste
     new product:  start -> discover -> mold -> write_checks -> implement -> gate -> (feedback -> implement)x<=3 -> release
     change:       understand_change -> write_checks -> implement -> gate -> release (beside the old version) -> switch
 
-`implement` runs **Pi** (coding agent) to write the whole app from the mold. After 3 failed gate rounds, the
+`implement` creates the product repository and one issue per mold rule (plus one per change order) under the
+harness's own GitHub identity (`harness/github.py`, account `GITHUB_BOT_OWNER`), then runs **Pi** (coding agent) to
+write the whole app from the mold; each commit names the issues it implements, the Sim Hours run and the order, and
+the `implement` line in `ledger/<product>.jsonl` records the commit, the repo, the issues and the model Pi used. After 3 failed gate rounds, the
 hand-written app (`apps/refund`, same contract, rules read from the mold at run time) is released instead, and
 the release notes say so. `BUILDER=handwritten` releases it at once.
 
@@ -46,10 +49,12 @@ the next one answers:
 Each routing change, its reason and its measured effect: `RESULTS.md`.
 
 ## 4. Where checks live and how builders are kept out
-Model C writes the hidden checks from the mold (`harness/gate.py`) into `~/.harness/checks/<product>/`, in the
+Model C writes the hidden checks from the mold (`harness/gate.py`) into `~/.harness/checks/<product>/` (copied
+unchanged into this repo's `checks/` after the runs, with a rule-by-rule coverage table in `checks/README.md`), in the
 harness user's home. Pi runs as a separate Linux user `builder` (`setup/make_builder_user.sh`), which cannot open
-that home; Pi works only in `/home/builder/work/<product>`. The gate starts Pi's app against a fake world, sends the
-checks (every check twice with the same request id: the second copy must move no money), and releases only on a pass. Pi gets back only the
+that home; Pi works only in `/home/builder/work/<product>`. The gate starts Pi's app against a fake world (`experiments/fake_halden.py`, the same Halden-shaped world for every
+client: a known gap, `CLAIMS.md`), sends the
+checks (every check twice with the same request id: the second copy must move no money), and releases only on a pass. The fallback app released after 3 failed rounds is not gated (known gap, `CLAIMS.md`). Pi gets back only the
 rule ids and what went wrong, never the checks themselves. `harness/mutate.py` plants known bugs in an app and
 records which ones the checks catch (`ledger/halden-trail-4afccc-mutations.json`).
 
@@ -68,5 +73,5 @@ after every approver the rules name has approved.
 an approval limit only if it covers every case). The new version starts **beside** the old one with every change
 so far; once it is healthy, traffic switches to it, Sim Hours is told (`report_change_live`), and the old version
 finishes what it already took (up to 120 s) and stops. Each step is timed in
-`var/products/<product>/changeover.jsonl`. If the new version fails, the switch never happens and the old one
+`var/products/<product>/changeover.jsonl` (copies: `ledger/<product>-changeover.jsonl`). If the new version fails, the switch never happens and the old one
 stays live.

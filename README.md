@@ -55,4 +55,7 @@ Hours worlds and relays for testing), `setup/`.
 | `ledger/halden-trail-4afccc-mutations.json` | planted bugs and which checks caught them |
 | `conversations/<product>/` | the questions and answers that produced each mold, and each change order's reading |
 | `deliveries/<run_id>.jsonl` | per Sim Hours run: request id, serving version, status, time |
+| `checks/` | the examiner's hidden checks per product and order, the rules each covers (`checks/README.md`), and a gate record |
+| `ledger/runs/` | the relay log of the Larkspur runs and each run's app trace (what the app read, decided and did) |
+| `ledger/<product>-changeover.jsonl` | the timed change-over steps |
 | `RELEASES.md`, `RESULTS.md`, `CLAIMS.md` | releases; cost, time and routing; claims and known gaps |

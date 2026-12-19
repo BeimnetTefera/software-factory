@@ -1,0 +1,297 @@
+{
+  "order_id": "ord-0e6296e1",
+  "model": "qwen/qwen3.8-27b",
+  "provider": "groq",
+  "limit_cents": 25000,
+  "checks": [
+    {
+      "id": "C1",
+      "rule_id": "R1",
+      "why": "Verifies full refund for return within 30 days.",
+      "order": {
+        "customer": "C-901",
+        "delivered_on": "2026-12-01",
+        "dispute_open": false,
+        "gift": false,
+        "lines": [
+          {
+            "line_id": "L1",
+            "sku": "SKU-1",
+            "name": "Widget",
+            "paid": 10000
+          }
+        ]
+      },
+      "ticket_text": "I want to return my Widget. Order ID: ORD-12345.",
+      "past_returns": 0,
+      "expect": "refund",
+      "amount": 10000
+    },
+    {
+      "id": "C2",
+      "rule_id": "R2",
+      "why": "Verifies store credit calculation (original payment minus $6 label fee) for return between 31-60 days.",
+      "order": {
+        "customer": "C-902",
+        "delivered_on": "2026-11-01",
+        "dispute_open": false,
+        "gift": false,
+        "lines": [
+          {
+            "line_id": "L1",
+            "sku": "SKU-2",
+            "name": "Gadget",
+            "paid": 5000
+          }
+        ]
+      },
+      "ticket_text": "Returning my Gadget. Order ID: ORD-67890.",
+      "past_returns": 0,
+      "expect": "credit",
+      "amount": 4400
+    },
+    {
+      "id": "C3",
+      "rule_id": "R3",
+      "why": "Verifies that refunds over $250 (25000 cents) require approval.",
+      "order": {
+        "customer": "C-903",
+        "delivered_on": "2026-12-10",
+        "dispute_open": false,
+        "gift": false,
+        "lines": [
+          {
+            "line_id": "L1",
+            "sku": "SKU-3",
+            "name": "Premium Item",
+            "paid": 30000
+          }
+        ]
+      },
+      "ticket_text": "Return request for Premium Item. Order ID: ORD-11111.",
+      "past_returns": 0,
+      "expect": "approval",
+      "amount": 30000
+    },
+    {
+      "id": "C4",
+      "rule_id": "R4",
+      "why": "Verifies escalation to person if there is an open payment dispute.",
+      "order": {
+        "customer": "C-904",
+        "delivered_on": "2026-12-10",
+        "dispute_open": true,
+        "gift": false,
+        "lines": [
+          {
+            "line_id": "L1",
+            "sku": "SKU-4",
+            "name": "Item A",
+            "paid": 1000
+          }
+        ]
+      },
+      "ticket_text": "I want a refund for Item A. Order ID: ORD-22222.",
+      "past_returns": 0,
+      "expect": "with_person",
+      "amount": 0
+    },
+    {
+      "id": "C5",
+      "rule_id": "R4",
+      "why": "Verifies escalation to person if customer has more than 3 returns in last 90 days.",
+      "order": {
+        "customer": "C-905",
+        "delivered_on": "2026-12-10",
+        "dispute_open": false,
+        "gift": false,
+        "lines": [
+          {
+            "line_id": "L1",
+            "sku": "SKU-5",
+            "name": "Item B",
+            "paid": 1000
+          }
+        ]
+      },
+      "ticket_text": "Return Item B. Order ID: ORD-33333.",
+      "past_returns": 4,
+      "expect": "with_person",
+      "amount": 0
+    },
+    {
+      "id": "C6",
+      "rule_id": "R5",
+      "why": "Verifies system asks for order ID and sets status to waiting_on_customer if missing.",
+      "order": {
+        "customer": "C-906",
+        "delivered_on": "2026-12-10",
+        "dispute_open": false,
+        "gift": false,
+        "lines": [
+          {
+            "line_id": "L1",
+            "sku": "SKU-6",
+            "name": "Item C",
+            "paid": 1000
+          }
+        ]
+      },
+      "ticket_text": "I want to return my item.",
+      "past_returns": 0,
+      "expect": "waiting_on_customer",
+      "amount": 0
+    },
+    {
+      "id": "C7",
+      "rule_id": "R1",
+      "why": "Verifies full refund for return exactly on day 30.",
+      "order": {
+        "customer": "C-907",
+        "delivered_on": "2026-11-14",
+        "dispute_open": false,
+        "gift": false,
+        "lines": [
+          {
+            "line_id": "L1",
+            "sku": "SKU-7",
+            "name": "Item D",
+            "paid": 2000
+          }
+        ]
+      },
+      "ticket_text": "Return Item D. Order ID: ORD-44444.",
+      "past_returns": 0,
+      "expect": "refund",
+      "amount": 2000
+    },
+    {
+      "id": "C8",
+      "rule_id": "R2",
+      "why": "Verifies store credit for return exactly on day 60.",
+      "order": {
+        "customer": "C-908",
+        "delivered_on": "2026-10-15",
+        "dispute_open": false,
+        "gift": false,
+        "lines": [
+          {
+            "line_id": "L1",
+            "sku": "SKU-8",
+            "name": "Item E",
+            "paid": 10000
+          }
+        ]
+      },
+      "ticket_text": "Return Item E. Order ID: ORD-55555.",
+      "past_returns": 0,
+      "expect": "credit",
+      "amount": 9400
+    },
+    {
+      "id": "C9",
+      "rule_id": "R3",
+      "why": "Verifies no approval needed for refund exactly at $250 limit.",
+      "order": {
+        "customer": "C-909",
+        "delivered_on": "2026-12-10",
+        "dispute_open": false,
+        "gift": false,
+        "lines": [
+          {
+            "line_id": "L1",
+            "sku": "SKU-9",
+            "name": "Item F",
+            "paid": 25000
+          }
+        ]
+      },
+      "ticket_text": "Return Item F. Order ID: ORD-66666.",
+      "past_returns": 0,
+      "expect": "refund",
+      "amount": 25000
+    },
+    {
+      "id": "C10",
+      "rule_id": "R4",
+      "why": "Verifies no escalation if customer has exactly 3 returns (not more than 3).",
+      "order": {
+        "customer": "C-910",
+        "delivered_on": "2026-12-10",
+        "dispute_open": false,
+        "gift": false,
+        "lines": [
+          {
+            "line_id": "L1",
+            "sku": "SKU-10",
+            "name": "Item G",
+            "paid": 1000
+          }
+        ]
+      },
+      "ticket_text": "Return Item G. Order ID: ORD-77777.",
+      "past_returns": 3,
+      "expect": "refund",
+      "amount": 1000
+    },
+    {
+      "id": "C11",
+      "rule_id": "R1",
+      "why": "Verifies full refund for return within 30 days with multiple lines.",
+      "order": {
+        "customer": "C-911",
+        "delivered_on": "2026-12-05",
+        "dispute_open": false,
+        "gift": false,
+        "lines": [
+          {
+            "line_id": "L1",
+            "sku": "SKU-11",
+            "name": "Item H1",
+            "paid": 5000
+          },
+          {
+            "line_id": "L2",
+            "sku": "SKU-12",
+            "name": "Item H2",
+            "paid": 3000
+          }
+        ]
+      },
+      "ticket_text": "Return both items. Order ID: ORD-88888.",
+      "past_returns": 0,
+      "expect": "refund",
+      "amount": 8000
+    },
+    {
+      "id": "C12",
+      "rule_id": "R2",
+      "why": "Verifies store credit for return between 31-60 days with multiple lines.",
+      "order": {
+        "customer": "C-912",
+        "delivered_on": "2026-11-10",
+        "dispute_open": false,
+        "gift": false,
+        "lines": [
+          {
+            "line_id": "L1",
+            "sku": "SKU-13",
+            "name": "Item I1",
+            "paid": 5000
+          },
+          {
+            "line_id": "L2",
+            "sku": "SKU-14",
+            "name": "Item I2",
+            "paid": 3000
+          }
+        ]
+      },
+      "ticket_text": "Return both items. Order ID: ORD-99999.",
+      "past_returns": 0,
+      "expect": "credit",
+      "amount": 7400
+    }
+  ],
+  "made_at": 1797635404.17293
+}

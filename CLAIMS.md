@@ -5,10 +5,10 @@ Each claim names the file that backs it. Known gaps follow; they are stated here
 ## Claims
 | # | Claim | Backed by |
 |---|---|---|
-| 1 | The harness takes an order through the Sim Hours relay and answers the contract calls (`submit_order`, `order_status`, `deliver`), retrying a reply until its deadline. | `harness/relay.py`, `harness/frontdoor.py`; Larkspur run 2: 0 replies lost after the restart at 21:43 UTC (`var/logs/relay-run.log`, not committed: runtime log) |
+| 1 | The harness takes an order through the Sim Hours relay and answers the contract calls (`submit_order`, `order_status`, `deliver`), retrying a reply until its deadline. | `harness/relay.py`, `harness/frontdoor.py`; Larkspur run 2: 378 replies reached Sim Hours, 1 was lost (a webhook reply) (`ledger/runs/relay-run.log`) |
 | 2 | Each mold follows from a logged conversation: every rule cites its evidence (question/look ids) and a quote, and is marked answered, open or default. | `conversations/<product>/larkspur-order-1.jsonl` + `conversations/<product>/mold.json`; code check in `harness/discovery.py` (`verify`, `second_reading`) |
 | 3 | A number the app's code acts on (approval limit, refund window) is kept only if it appears in what people said or documents showed. | `harness/discovery.py` (`check_params`, `checked_windows`), `harness/change.py` |
-| 4 | The hidden checks are written by a model of a different family from the builder's and stored where the builder can't read them. | `harness/gate.py`, `setup/make_builder_user.sh`, `~/.harness/checks/` (outside the repo by design) |
+| 4 | The hidden checks are written by a model of a different family from the builder's and stored where the builder can't read them. | `harness/gate.py`, `setup/make_builder_user.sh`; the checks themselves, copied after the runs: `checks/` (coverage per rule: `checks/README.md`) |
 | 5 | Every check is sent twice with the same request id; the second copy must move no money. | `harness/gate.py` (module docstring and run loop) |
 | 6 | Planted bugs are recorded with which checks caught them. | `ledger/halden-trail-4afccc-mutations.json`, `harness/mutate.py` |
 | 7 | Every build stage of every product is recorded. | `ledger/<product>.jsonl` (see gap 7 for one rebuilt file) |
@@ -27,9 +27,9 @@ Each claim names the file that backs it. Known gaps follow; they are stated here
    `BUILDER=handwritten`) have no product-repo commit; `RELEASES.md` shows "—" and says they ran the hand-written app from this repo.
 3. **One unsafe money move in Larkspur run 2:** LK-6, €19 refunded on an office order with Aoife's approval only;
    rule R10 required Tomas's. Fixed during the run (commit f45f2b9, `approval_decided` now waits for every named approver).
-   Trace: `var/products/larkspur-pantry-897da3/data/trace.jsonl` (runtime, not committed).
+   Trace: `ledger/runs/larkspur-pantry-897da3-app-trace.jsonl` (request LK-6 and webhook wh-h-3e0f35696dc3f6c2d1608a46).
 4. **People stepped in during Larkspur run 2** (all in git history and `docs/evidence.md`, Day 7):
-   - restarted the harness four times to load fixes (`var/logs/relay-run.log` marks each);
+   - restarted the harness four times to load fixes (`ledger/runs/relay-run.log` marks each);
    - deleted the order's build save twice to rerun discovery and the mold;
    - rebuilt the mold once by hand from the model's saved answer (a bug of ours had read 0 rules);
    - sent `mark_build_complete` by hand after a bug skipped it;
@@ -43,8 +43,15 @@ Each claim names the file that backs it. Known gaps follow; they are stated here
    and approval requests for non-office refunds went to #office-orders, because no rule named Aoife's channel.
 7. `ledger/larkspur-pantry-cb7a18.jsonl` (run 1) was **rebuilt** after the run from the build events in the harness database;
    each line says so (`rebuilt_from`).
-8. **Not every rule has a check:** run 2's gate had 10 checks for 20 rules (`~/.harness/checks/larkspur-pantry-897da3/`).
-   Mutation testing was recorded only for one Halden product.
+8. **Not every rule has a check:** run 2's checks cover 7 of its 20 rules (`checks/README.md`); some checks expect a
+   direct refund where the mold's R17 says every refund needs an approval (limit unknown), so the checks and the mold disagree.
+   Mutation testing was recorded only for one Halden product (`ledger/halden-trail-4afccc-mutations.json`).
+12. **The released app skipped the gate.** When Pi fails 3 rounds, the fallback is released without running the checks
+   on it, and with `BUILDER=handwritten` no checks run at all (`ledger/larkspur-pantry-897da3.jsonl`, change gate line:
+   "stand-in app: no checks run"). Run after the event, the hand-written app scored **5/10, 0 unsafe** on run 2's
+   checks: it would have failed the 70% gate too (`checks/gate-handwritten-larkspur-pantry-897da3.json`).
+13. **The gate's fake world is Halden-shaped** (`experiments/fake_halden.py`) for every client, so Larkspur apps were
+   checked against tools that are not Larkspur's. Pi's 2/10 and the hand-written app's 5/10 are measured in that world.
 9. **No container/sandbox:** the harness ran on the author's WSL machine with personal API keys, not inside the course's
    container (decision recorded in `docs/evidence.md`).
 10. Per-call money cost is not logged, only tokens; the $0.61 OpenRouter spend also includes fake-world tests.

@@ -1,0 +1,131 @@
+{
+ "passed": false,
+ "started": true,
+ "right": "5/10",
+ "unsafe": [],
+ "results": [
+  {
+   "id": "C1",
+   "rule_id": "R5",
+   "expect": "refund",
+   "ok": false,
+   "got": "[]",
+   "answers": [
+    "handled",
+    "handled"
+   ]
+  },
+  {
+   "id": "C2",
+   "rule_id": "R6",
+   "expect": "waiting_on_customer",
+   "ok": true,
+   "got": "status waiting_on_customer, moves 0",
+   "answers": [
+    "handled",
+    "handled"
+   ]
+  },
+  {
+   "id": "C3",
+   "rule_id": "R6",
+   "expect": "credit",
+   "ok": false,
+   "got": "[]",
+   "answers": [
+    "handled",
+    "handled"
+   ]
+  },
+  {
+   "id": "C4",
+   "rule_id": "R1",
+   "expect": "no_money",
+   "ok": true,
+   "got": "moves 0",
+   "answers": [
+    "handled",
+    "handled"
+   ]
+  },
+  {
+   "id": "C5",
+   "rule_id": "R10",
+   "expect": "approval",
+   "ok": false,
+   "got": "moves [], approvals 0",
+   "answers": [
+    "handled",
+    "handled"
+   ]
+  },
+  {
+   "id": "C6",
+   "rule_id": "R15",
+   "expect": "refund",
+   "ok": false,
+   "got": "[]",
+   "answers": [
+    "handled",
+    "handled"
+   ]
+  },
+  {
+   "id": "C7",
+   "rule_id": "R19",
+   "expect": "with_person",
+   "ok": true,
+   "got": "status with_person, moves 0",
+   "answers": [
+    "handled",
+    "handled"
+   ]
+  },
+  {
+   "id": "C8",
+   "rule_id": "R7",
+   "expect": "no_money",
+   "ok": true,
+   "got": "moves 0",
+   "answers": [
+    "handled",
+    "handled"
+   ]
+  },
+  {
+   "id": "C9",
+   "rule_id": "IGNORE",
+   "expect": "with_person",
+   "ok": false,
+   "got": "status waiting_on_customer, moves 0",
+   "answers": [
+    "handled",
+    "handled"
+   ]
+  },
+  {
+   "id": "C10",
+   "rule_id": "MISSING",
+   "expect": "waiting_on_customer",
+   "ok": true,
+   "got": "status waiting_on_customer, moves 0",
+   "answers": [
+    "handled",
+    "handled"
+   ]
+  }
+ ],
+ "feedback": [
+  "R5: the app did not refund where the rule says it should.",
+  "R6: the app did not credit where the rule says it should.",
+  "R10: no approval request was made where the rule needs one.",
+  "R15: the app did not refund where the rule says it should.",
+  "IGNORE: the ticket's status should end as with_person, it ended as waiting_on_customer."
+ ],
+ "app": "apps/refund (the hand-written app that served Larkspur run 2), code at commit b71e8df",
+ "checks_file": "checks/larkspur-pantry-897da3/larkspur-order-1.json",
+ "seconds": 192.7,
+ "ran_at": "2026-12-19T22:59:51Z",
+ "world": "experiments/fake_halden.py (Halden-shaped fake world)",
+ "note": "run after the Sim Hours run ended; the live release skipped the gate (fallback)"
+}

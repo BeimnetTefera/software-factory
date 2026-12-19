@@ -43,3 +43,30 @@ reason and measured effect.
 | Day 6 | Examiner (role C): gpt-oss-120b instead of Qwen 3.8 27b | the examiner's own tests were wrong | wrong tests against a correct reference game: Qwen 2, 2, 3; gpt-oss-120b 0, 0, 1 | `docs/evidence.md` Day 6 |
 | Day 7 | OpenRouter Claude Haiku 5.5 first for role A and B, GPT-6 Luna as examiner backup; free routes behind | Larkspur run 1 outcome 17: cents vs euros and wrong approval handling | fake Halden, 7 tickets on Haiku: 6 right, no unsafe move (`docs/evidence.md` Day 7); Larkspur run 2 grade: to be added | `docs/evidence.md` Day 7 |
 | Day 7 (run 2) | `BUILDER=handwritten` for the change order | Pi's first round took 1059 s and passed 2/10 | change order to live in 17 s (run 1: 254 s) | `ledger/larkspur-pantry-897da3.jsonl`, `results_measured.md` |
+
+## What the ledger shows for each route
+Computed from `ledger/llm_calls.jsonl` (one line per attempt, all runs and tests; routes with 5+ attempts).
+"Answered" = the route returned usable output; the rest fell through to the next route (mostly HTTP 429 rate limits on Groq's free tier).
+
+| Stage | Route | Attempts | Answered | Answer rate | Median s (answered) |
+|---|---|---|---|---|---|
+| app | gemini:gemini-3.1-flash-lite | 951 | 802 | 84% | 2.9 |
+| app | openrouter:anthropic/claude-haiku-5.5 | 349 | 328 | 94% | 10.7 |
+| app | groq:openai/gpt-oss-20b | 137 | 47 | 34% | 0.7 |
+| app | groq:openai/gpt-oss-120b | 117 | 14 | 12% | 1.6 |
+| app | gemini:gemini-3.5-flash-lite | 56 | 52 | 93% | 3.6 |
+| change | gemini:gemini-3.1-flash-lite | 30 | 29 | 97% | 2.4 |
+| discovery | groq:openai/gpt-oss-120b | 230 | 109 | 47% | 1.5 |
+| discovery | gemini:gemini-3.1-flash-lite | 225 | 189 | 84% | 3.3 |
+| discovery | gemini:gemini-3.5-flash-lite | 88 | 55 | 62% | 3.9 |
+| discovery | openrouter:anthropic/claude-haiku-5.5 | 47 | 45 | 96% | 11.4 |
+| discovery | groq:openai/gpt-oss-20b | 45 | 31 | 69% | 0.9 |
+| examiner | groq:openai/gpt-oss-120b | 9 | 9 | 100% | 4.0 |
+
+Reading it against the routing changes above:
+- **Day 7, Haiku first:** answer rate 94% (app) and 96% (discovery), against 84% for Gemini flash-lite and 12–47% for
+  Groq gpt-oss-120b, which was rate-limited (HTTP 429 is the most common failure in the file). The cost: about 11 s
+  per call instead of about 3 s (run 2 still answered only 4 of 311 deliveries "deferred", run 1: 85 of 303; see the Larkspur table).
+- **Day 3, Gemini flash-lite before gpt-oss-120b for decisions:** the ledger shows the reliability side (84% against
+  12% in the app stage); the quality side (fee right 5/5 against 0/3) was measured on test cases (`docs/evidence.md`).
+- **Day 6, gpt-oss-120b as examiner:** 9 of 9 attempts answered. The gain in check quality (fewer wrong checks) is in `docs/evidence.md`.
