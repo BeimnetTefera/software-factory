@@ -1,0 +1,55 @@
+{
+  "product_summary": "An automated refund system that processes customer refund requests up to the amount originally paid.",
+  "rules": [
+    {
+      "id": "R1",
+      "rule": "Refunds must not exceed the amount originally paid by the customer.",
+      "source": "answered",
+      "evidence": [
+        "Q1",
+        "Q2",
+        "Q3",
+        "Q4",
+        "Q5",
+        "Q7",
+        "Q10",
+        "Q12",
+        "Q13",
+        "Q14",
+        "Q15",
+        "Q16",
+        "Q17",
+        "Q18"
+      ],
+      "quote": "Refund what the customer asks for, up to what they paid.",
+      "reason": "This is the only actionable policy provided by the persona Sam.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R2",
+      "rule": "All refund requests exceeding the original payment amount must be blocked or require manual review.",
+      "source": "default",
+      "evidence": [],
+      "quote": null,
+      "reason": "Safety default to prevent over-refunding since no specific approval limit was provided."
+    }
+  ],
+  "open_questions": [
+    "What is the maximum refund amount that can be processed without manual approval?",
+    "What is the specific time window for valid refund requests?",
+    "What information must be included in the customer notification?",
+    "How should the system handle duplicate refund requests for the same order?"
+  ],
+  "params": {
+    "approval_limit": null,
+    "currency": null,
+    "refund_windows": null
+  },
+  "_meta": {
+    "product_id": "contract-check-shop-319b61",
+    "order_id": "check-order-1",
+    "run_id": "01a27fd4-d17b-77cb-95e6-004ed4c49ef2",
+    "conversation": "conversations/contract-check-shop-319b61/check-order-1.jsonl",
+    "made_at": 1797441307.1163836
+  }
+}

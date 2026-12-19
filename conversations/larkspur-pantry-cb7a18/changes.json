@@ -1,0 +1,44 @@
+[
+  {
+    "order_id": "larkspur-change-1",
+    "text": "Two changes from now: refunds for missing items over \u20ac20 need Aoife's approval in #accounts (no approval was needed below \u20ac300 before), and spoiled items with a photo are refunded to the card instead of credited. Thursday's packing cutoff moves to Tuesday 12:00.",
+    "summary": "Update approval threshold for missing items, change spoiled item compensation method, and adjust Thursday packing cutoff.",
+    "rules": [
+      {
+        "rule": "Missing or damaged items must be reported within 7 days of delivery to be eligible for a refund or credit.",
+        "replaces": [
+          "R2"
+        ]
+      },
+      {
+        "rule": "Missing items over \u20ac20.00 require manual approval from Aoife in the #accounts channel.",
+        "replaces": [
+          "R2"
+        ]
+      },
+      {
+        "rule": "Spoiled items are refunded to the customer's card, provided a photo is submitted.",
+        "replaces": [
+          "R2"
+        ]
+      },
+      {
+        "rule": "Customers can skip, pause, or change their box up to 48 hours before their delivery day, except for Thursday deliveries which have a cutoff of Tuesday at 12:00.",
+        "replaces": [
+          "R2"
+        ]
+      }
+    ],
+    "approval_limit": 20.0,
+    "refund_windows": [
+      {
+        "days": 7,
+        "delivered_from": null,
+        "delivered_to": null
+      }
+    ],
+    "unclear": [],
+    "how": "model",
+    "ts": 1797696434.1964447
+  }
+]

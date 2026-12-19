@@ -78,7 +78,9 @@ def results(real_only):
             c["tout"] += d.get("tokens_out") or 0
             c["s"] += d.get("seconds") or 0
     out += ["", "## Model calls by stage and model (all runs, tests included)", "Source: `var/ledger/llm_calls.jsonl` (one line per attempt). "
-            "Cost: the free tiers were used, so money cost is $0; tokens are given for planning paid use.", "",
+            "Cost: Gemini and Groq ran on free tiers ($0). OpenRouter (Haiku 5.5, GPT-6 Luna) is paid: total spend "
+            f"${json.load(open('ledger/openrouter_usage.json'))['usage']:.2f} of the $3 credit, read from OpenRouter into "
+            "`ledger/openrouter_usage.json` (per-call cost is not logged; tokens are).", "",
             "| Stage | Model | Attempts | OK | Tokens in | Tokens out | Total s |", "|---|---|---|---|---|---|---|"]
     for (st, m), c in sorted(calls.items(), key=lambda kv: -kv[1]["n"]):
         out.append(f"| {st} | {m} | {c['n']} | {c['ok']} | {c['tin']} | {c['tout']} | {c['s']:.0f} |")

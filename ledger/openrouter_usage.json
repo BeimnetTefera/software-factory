@@ -1,0 +1,9 @@
+{
+ "usage": 0.6112753,
+ "limit": 3,
+ "limit_remaining": 2.3887247,
+ "usage_daily": 0.6112753,
+ "is_free_tier": false,
+ "read_at": "2026-12-19T22:26:16Z",
+ "source": "GET https://openrouter.ai/api/v1/key"
+}

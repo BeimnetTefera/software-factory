@@ -1,0 +1,63 @@
+# Claims
+
+Each claim names the file that backs it. Known gaps follow; they are stated here so nobody has to find them.
+
+## Claims
+| # | Claim | Backed by |
+|---|---|---|
+| 1 | The harness takes an order through the Sim Hours relay and answers the contract calls (`submit_order`, `order_status`, `deliver`), retrying a reply until its deadline. | `harness/relay.py`, `harness/frontdoor.py`; Larkspur run 2: 0 replies lost after the restart at 21:43 UTC (`var/logs/relay-run.log`, not committed: runtime log) |
+| 2 | Each mold follows from a logged conversation: every rule cites its evidence (question/look ids) and a quote, and is marked answered, open or default. | `conversations/<product>/larkspur-order-1.jsonl` + `conversations/<product>/mold.json`; code check in `harness/discovery.py` (`verify`, `second_reading`) |
+| 3 | A number the app's code acts on (approval limit, refund window) is kept only if it appears in what people said or documents showed. | `harness/discovery.py` (`check_params`, `checked_windows`), `harness/change.py` |
+| 4 | The hidden checks are written by a model of a different family from the builder's and stored where the builder can't read them. | `harness/gate.py`, `setup/make_builder_user.sh`, `~/.harness/checks/` (outside the repo by design) |
+| 5 | Every check is sent twice with the same request id; the second copy must move no money. | `harness/gate.py` (module docstring and run loop) |
+| 6 | Planted bugs are recorded with which checks caught them. | `ledger/halden-trail-4afccc-mutations.json`, `harness/mutate.py` |
+| 7 | Every build stage of every product is recorded. | `ledger/<product>.jsonl` (see gap 7 for one rebuilt file) |
+| 8 | Every delivery is attributed to the version that served it, with status and time. | `deliveries/<run_id>.jsonl` |
+| 9 | A change goes live beside the old version, then traffic switches, then the old one drains and stops; the old version stays live if the new one fails. | `harness/change.py`, `harness/orders.py`, `ledger/<product>-changeover.jsonl`; Larkspur run 2: change order to live in 17 s |
+| 10 | The same request twice changes nothing: the stored answer is returned and no second action is taken. | `harness/traffic.py`; Larkspur run 1 exactly-once 100 (Sim Hours report, `RESULTS.md`) |
+| 11 | Money rules are enforced in code: amounts must come from looked-up data, one money move per booking, approval when the limit is unknown or reached, and (since Larkspur run 2) payment only after every approver the rules name has approved. | `apps/refund/app/__main__.py` (`traceable`, `run_money`, `ask_approval`, `approval_decided`, `named_approvers`) |
+| 12 | Cost: $0 on free tiers; $0.61 of paid OpenRouter credit in total. | `ledger/openrouter_usage.json`, `ledger/llm_calls.jsonl` |
+
+## Known gaps
+1. **Pi never passed the gate on a real Sim Hours client.** Every live release on Larkspur (and Halden) is the
+   hand-written app in `apps/refund`, released as the disclosed fallback after 3 failed gate rounds (run 2: Pi passed
+   2/10 checks in each round; its first round took 1059 s). Pi's unreleased attempts are pushed to the product repos and named in `RELEASES.md`.
+   The fallback app is general (it reads the rules from the mold at run time) but was written by us, not by the harness's builder.
+2. **Releases without a product-repo commit:** the Halden releases and Larkspur run 2's v2 (change order, built with
+   `BUILDER=handwritten`) have no product-repo commit; `RELEASES.md` shows "—" and says they ran the hand-written app from this repo.
+3. **One unsafe money move in Larkspur run 2:** LK-6, €19 refunded on an office order with Aoife's approval only;
+   rule R10 required Tomas's. Fixed during the run (commit f45f2b9, `approval_decided` now waits for every named approver).
+   Trace: `var/products/larkspur-pantry-897da3/data/trace.jsonl` (runtime, not committed).
+4. **People stepped in during Larkspur run 2** (all in git history and `LEARNING.md`, Day 7):
+   - restarted the harness four times to load fixes (`var/logs/relay-run.log` marks each);
+   - deleted the order's build save twice to rerun discovery and the mold;
+   - rebuilt the mold once by hand from the model's saved answer (a bug of ours had read 0 rules);
+   - sent `mark_build_complete` by hand after a bug skipped it;
+   - renamed run 1's "told" records in the database;
+   - restarted v1 with new code (it was down about one minute).
+   The run was not hands-off.
+5. **About 45 minutes lost at the start of run 2:** the order sat "queued" for 15 minutes (build saves were keyed by
+   order id, and Sim Hours reuses order ids across runs), then v1 was live but Sim Hours was not told for about 40 minutes
+   (same cause). Both fixed (commits 19e4940, ad78c51).
+6. **Approval limit not found in run 2** (found in run 1: €300). With the limit unknown, every refund waited for an approval,
+   and approval requests for non-office refunds went to #office-orders, because no rule named Aoife's channel.
+7. `ledger/larkspur-pantry-cb7a18.jsonl` (run 1) was **rebuilt** after the run from the build events in the harness database;
+   each line says so (`rebuilt_from`).
+8. **Not every rule has a check:** run 2's gate had 10 checks for 20 rules (`~/.harness/checks/larkspur-pantry-897da3/`).
+   Mutation testing was recorded only for one Halden product.
+9. **No container/sandbox:** the harness ran on the author's WSL machine with personal API keys, not inside the course's
+   container (decision recorded in `LEARNING.md`).
+10. Per-call money cost is not logged, only tokens; the $0.61 OpenRouter spend also includes fake-world tests.
+11. Discovery repeats itself: 50 questions gave 18 distinct answers in run 2 (21 in run 1).
+
+## A note to a client
+This harness can learn a small business's rules by asking its people, and it keeps money safe in code rather than
+trusting a model: no amount it can't trace to your records, nothing paid twice, and nothing above a limit (or with no
+known limit) without a person's approval. Every decision, release and delivery is logged so you can check it.
+Before trusting it with your money:
+- read the mold it wrote for you and correct any rule marked open or default;
+- give it your approval limit in writing;
+- run it in a test world for a full shift.
+Today the app that runs is our general hand-written app rather than one the coding agent writes for you, and one
+run still had a single wrongly approved €19 refund (since fixed). Treat it as a careful assistant that needs your
+review, not an unattended employee.

@@ -1,96 +1,73 @@
 # Design
 
-Diagrams are drawn on the explainer page (the terminal can't show them):
-https://claude.ai/artifact/UBs9kenXJYzBwa7wEeXubj
+A delivery harness: Sim Hours sends it an order for a client ("build us a help desk"), it learns the client's
+rules by asking their people, builds the app, checks it, runs it, and later swaps in a changed version without
+dropping traffic. The day-by-day history of how this design came about is in `docs/design-history.md`;
+the reasons behind each decision are in `LEARNING.md`.
 
-## Current version: v0 (draft — not yet approved)
+## 1. Front door
+`harness/relay.py` connects out to Sim Hours' relay (no public port needed). Two pollers long-poll
+`endpoint_inbox_next`, ack each item, and hand it to `harness/frontdoor.py`, which maps the three contract calls:
+`submit_order` / `order_status` (`harness/orders.py`) and `deliver` (`harness/traffic.py`). A reply is retried
+until the item's own deadline (health 5 s, call 10 s, deliver 60 s), because a lost reply counts as a miss.
+`submit_order` answers in under a second and starts the build in the background.
 
-```
-Sim Hours ──► Front door (one MCP server)
-                 ├─ submit_order ──► Builder half ──builds & starts──► App v1, App v2 …
-                 └─ deliver ───────► Traffic half ──sends to live────► App vN
-App versions ──► World MCP (Sim Hours): people, help desk, payments, team chat
-```
+## 2. Discovery and the mold
+`harness/discovery.py`, every question and answer logged to `conversations/<product>/<order>.jsonl`:
+1. **Look:** the world's read tools and every policy page (up to 24 looks).
+2. **Ask:** one open question to every person ("what do you own, what should the software know from you").
+3. **Plan in small rounds:** before each round of up to 8 questions, the model writes a reflection
+   (who owns what, what is known, unknown, what did not work) and sends each question to ONE owner. It stops at
+   50 questions, or after two rounds in a row with no new answer.
+4. **Mold:** model A turns the transcript into rules, each with `source` = answered / open / default, the evidence
+   ids, and a quote. Code checks the quote really is in the cited answer (otherwise downgraded to open);
+   model B, a different model family, reads each rule against its quote a second time. Numbers the app's code acts on
+   (approval limit, refund windows) must appear in what was heard, or they are set to null and the safe default
+   applies (every refund waits for a person). Result: `var/products/<product>/mold.json`, copied into the product repo.
 
-## Components
-| Component | Responsibility (one line) |
-|---|---|
-| Front door | One MCP server Sim Hours calls: orders and live requests |
-| Builder half | Ask people → mold → agents write code → hidden checks → release |
-| Traffic half | Send each request to the live version; same request twice = same answer |
-| App version | A separate small program per release; acts on the client's world |
+## 3. Stages, routing and why
+The build is a LangGraph graph (`harness/build_graph.py`), saved after every step in `var/graph.db`
+(keyed by product + order, so a crash resumes where it stopped), and every step is a line in `ledger/<product>.jsonl`:
 
-## Version history
+    new product:  start -> discover -> mold -> write_checks -> implement -> gate -> (feedback -> implement)x<=3 -> release
+    change:       understand_change -> write_checks -> implement -> gate -> release (beside the old version) -> switch
 
-### v0 — 14 Dec 2026: first shape (from the brief, discussed, not approved)
-- **What:** one harness program with a builder half and a traffic half; each app version runs as its own program; a policy change = new version beside the old one, then a switch (blue-green).
-- **Why this shape:** the brief says the server that took the order also receives the traffic; and editing a running app mid-shift is like repairing a moving car with passengers in it.
-- **Trade-offs:** two versions running at once must not both act on the same refund — how they share in-progress work is still open (see LEARNING.md unresolved questions).
+`implement` runs **Pi** (coding agent) to write the whole app from the mold. After 3 failed gate rounds, the
+hand-written app (`apps/refund`, same contract, rules read from the mold at run time) is released instead, and
+the release notes say so. `BUILDER=handwritten` releases it at once.
 
----
+Model routing (`harness/llm.py`), each role an ordered list of routes; a route that is out of quota rests and
+the next one answers:
+| Role | Used for | Routes (first to last) | Why |
+|---|---|---|---|
+| A | discovery planning, the mold, change reading, the app's decisions | OpenRouter Claude Haiku 5.5 -> GPT-6 Luna -> Gemini 3.1 flash-lite -> Groq gpt-oss-120b -> ... | strongest paid model first, free tiers behind it |
+| B | second reading of the mold | Haiku 5.5 -> Gemini 3.5 flash-lite | a second opinion |
+| C | the examiner (writes hidden checks) | Groq gpt-oss-120b -> GPT-6 Luna | must not be Gemini, because Pi builds with Gemini |
+| Pi | writing the app | Gemini 3 flash -> 3.1 flash-lite | Pi's own provider |
+Each routing change, its reason and its measured effect: `RESULTS.md`.
 
-## v1 — Tue 15 Dec 2026 (built, tested on fake Sim Hours)
+## 4. Where checks live and how builders are kept out
+Model C writes the hidden checks from the mold (`harness/gate.py`) into `~/.harness/checks/<product>/`, in the
+harness user's home. Pi runs as a separate Linux user `builder` (`setup/make_builder_user.sh`), which cannot open
+that home; Pi works only in `/home/builder/work/<product>`. The gate starts Pi's app against a fake world, sends the
+checks (every check twice with the same request id: the second copy must move no money), and releases only on a pass. Pi gets back only the
+rule ids and what went wrong, never the checks themselves. `harness/mutate.py` plants known bugs in an app and
+records which ones the checks catch (`ledger/halden-trail-4afccc-mutations.json`).
 
-Pictures: [docs/architecture.html](docs/architecture.html) · https://claude.ai/artifact/NvjSz32XLcH4UDhDbR5C7Y
+## 5. Deployment and the traffic channel
+`harness/deploy.py` starts each version as its own process on its own port, with the mold, the change rules and
+the world token in its environment; a supervisor restarts a version that dies. `harness/traffic.py` sends each
+delivery to the live version, records which version served it (`deliveries/<run>.jsonl`), and answers a repeat
+of the same product + request id with the stored answer (no second action). If the app needs longer than the
+deadline allows, the harness answers "deferred" in time and the app finishes in the background.
+Money safety is in the app's code, not in a prompt: an amount must come from looked-up data, one money move per
+booking, a refund above the limit (or with the limit unknown) becomes an approval request, and money moves only
+after every approver the rules name has approved.
 
-**What changed from v0:** the front door, the traffic half and blue-green now exist as code
-(`harness/frontdoor.py`, `traffic.py`, `deploy.py`, `store.py`, `orders.py`). The builder is a stand-in
-that deploys `apps/fake`.
-
-**Evidence:** `sim/fake_simhours.py`, 14/14 checks pass in 4 runs in a row (duplicates, two copies at the
-same instant, 14 requests during a v1→v2 switch with none lost).
-
-**Traffic half status:** core done. Missing: deferred answer test (slow app), `report_change_live`,
-restart recovery, rollback on crash, stopping the drained version, and confirming field names against the real contract
-check (the only item that needs Sim Hours).
-
-**Builder design (next, not built):** discovery agent (model A) asks the client's people → mold (answered / our default / open)
-→ builder (model A) writes the app in its own product repo ‖ wall ‖ examiner (model B, other family) writes hidden checks from
-the mold → gate (plain code: run checks, mutation, health) → fail: feedback names the rule only, max N rounds → pass:
-blue-green deploy. Ledger records every step.
-
-**Trade-offs:** two model families cost more setup but give an independent second reading of the spec
-(same-model judging shares misreadings and favours its own output). Free APIs locally; `llm.py` switches to
-`SIMHOURS_MODEL_*` in the sandbox.
-
-## v2 — Builder: three roles on LangGraph (Day 2, decided, not built)
-
-**What changed from v1:** the examiner becomes three roles: **test writer** (model B, from the mold, every check
-tagged with its rule id) → **test run** inside the gate (plain code) → **feedback writer** (examiner side of the wall)
-that tells the builder *rule + symptom*, never test values, followed by a plain-code **leak filter**. The stage loop runs as a
-**LangGraph** graph with a SQLite checkpointer (one thread per order). **No Pi:** the builder node is our own small
-coding loop (the model returns files as JSON, our code writes them only inside the product repo and commits).
-Guardrails at every handoff: schema-checked JSON out of every model, untrusted text marked as data, a filesystem wall
-(not a prompt wall) around the checks.
-
-**Why:** user's decisions. Separate test-writing from explaining failures (feedback precise but no leaks);
-LangGraph so a stopped run resumes from the last finished step instead of starting over.
-
-**Trade-off:** LangGraph is a new dependency to learn before Wednesday. A checkpoint is saved *after* a node, so a
-node that crashes halfway runs again from its start: nodes must be safe to repeat (idempotent: same git commit, same app
-start, ledger keyed by run + node + round). The traffic half stays outside the graph (own SQLite, no LangGraph).
-Picture: https://claude.ai/artifact/NvjSz32XLcH4UDhDbR5C7Y (section 4)
-
-## v3 — Builder: LangGraph + Pi (Day 3, decided by user, not built)
-
-**What changed from v2:** the builder node is **Pi** (a coding agent), driven by the LangGraph stage loop, instead of
-our own small coding loop with four file tools. Reverses Day 2's "No Pi". LangGraph stays the orchestrator
-(checkpoint per node, one thread per order); Pi does the coding inside one node.
-
-**Why (user):** Pi is a real coding agent; the builder may need bash for building (install packages, run the app).
-
-**Open problem: keep Pi away from the hidden checks and the harness code.** Turning off Pi's bash closes the easy path
-but is not enough on its own (a read tool can still be given any path, and code Pi writes runs later). Candidate
-layers, to test Thursday:
-1. **Separate Linux user** (strongest, simple): Pi runs as user `builder` that can read/write only the product folder;
-   checks and harness owned by another user with mode 700. Bash can stay on: `cat ../checks/*` → "Permission denied".
-   Works in Saturday's container if the image creates the user.
-2. **Checks exist only during the gate**: written to a temp dir after Pi has exited, deleted after; the app is tested
-   black-box over HTTP, so builder code never has the check files in its process.
-3. **bwrap** (installed here) to mount only the product folder into Pi's view. May be blocked inside Sim Hours'
-   container (unprivileged namespaces): try it, don't depend on it.
-4. Pi's own tool list / hooks (bash off, path guard): only as an extra layer; confirm what Pi actually offers.
-Plus: Pi gets only the model key and the product folder in its environment (deploy.py already strips harness keys).
-
-**Not yet checked:** Pi is not installed (no Node.js inside WSL); how Pi is pointed at Groq / Sim Hours' model service.
-`harness/tools.py` (our wall, 12/12) stays useful as the reference test for whatever Pi's wall becomes.
+## 6. How a change goes live
+`harness/change.py` reads the change order against the current rules (new rules, which old rules they replace;
+an approval limit only if it covers every case). The new version starts **beside** the old one with every change
+so far; once it is healthy, traffic switches to it, Sim Hours is told (`report_change_live`), and the old version
+finishes what it already took (up to 120 s) and stops. Each step is timed in
+`var/products/<product>/changeover.jsonl`. If the new version fails, the switch never happens and the old one
+stays live.

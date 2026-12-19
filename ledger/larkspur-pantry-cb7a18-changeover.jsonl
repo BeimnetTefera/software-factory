@@ -1,0 +1,6 @@
+{"ts": 1797696429.3816273, "at": "16:07:09", "order_id": "larkspur-change-1", "step": "received", "text": "Two changes from now: refunds for missing items over \u20ac20 need Aoife's approval in #accounts (no approval was needed below \u20ac300 before), and spoiled items with a photo are refunded to the card instead of credited. Thursday's packing cutoff moves to Tuesday 12:00.", "live": "v1"}
+{"ts": 1797696434.215832, "at": "16:07:14", "order_id": "larkspur-change-1", "step": "understood", "summary": "Update approval threshold for missing items, change spoiled item compensation method, and adjust Thursday packing cutoff.", "rules": 4, "approval_limit": 20.0, "how": "model", "unclear": []}
+{"ts": 1797696682.922533, "at": "16:11:22", "order_id": "larkspur-change-1", "step": "healthy", "version": "v2", "beside": "v1"}
+{"ts": 1797696683.0639753, "at": "16:11:23", "order_id": "larkspur-change-1", "step": "switched", "frm": "v1", "to": "v2"}
+{"ts": 1797696696.9250479, "at": "16:11:36", "order_id": "larkspur-change-1", "step": "reported_live", "version": "v2"}
+{"ts": 1797696710.1531055, "at": "16:11:50", "order_id": "larkspur-change-1", "step": "old_stopped", "version": "v1", "drained_s": 13.2}

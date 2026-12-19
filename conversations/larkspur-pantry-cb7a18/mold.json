@@ -1,0 +1,116 @@
+{
+  "product_summary": "Larkspur Pantry is a meal delivery service operating three delivery days per week (Tuesday, Thursday, Saturday) with specific kitchen cutoffs. The box desk manages customer subscriptions (skips, pauses, address changes) and handles complaints regarding missing or spoiled items through refunds or store credits.",
+  "rules": [
+    {
+      "id": "R1",
+      "rule": "Customers can skip, pause, or change their box up to 48 hours before their delivery day.",
+      "source": "answered",
+      "evidence": [
+        "L5"
+      ],
+      "quote": "You can skip, pause or change your box up to 48 hours before your delivery day.",
+      "reason": "Explicit policy stated in the 'Changing your box' document.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R2",
+      "rule": "Missing or damaged items must be reported within 7 days of delivery to be eligible for a refund or credit.",
+      "source": "answered",
+      "evidence": [
+        "L5"
+      ],
+      "quote": "Missing or damaged items are refunded to your card; contact us within 7 days.",
+      "reason": "Explicit policy stated in the 'Changing your box' document.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R3",
+      "rule": "Missing items are refunded to the customer's card at the price of the meal.",
+      "source": "answered",
+      "evidence": [
+        "Q7"
+      ],
+      "quote": "Missing items are refunded to the card at the meal's price.",
+      "reason": "Aoife, who manages accounts, defined the refund process.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R4",
+      "rule": "Spoiled items are compensated with store credit for the meal, provided a photo is submitted.",
+      "source": "answered",
+      "evidence": [
+        "Q7"
+      ],
+      "quote": "Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money.",
+      "reason": "Aoife defined the compensation policy for spoiled items.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R5",
+      "rule": "Refunds of \u20ac300.00 or more require manual approval from Aoife in the #accounts channel.",
+      "source": "open",
+      "evidence": [
+        "Q11"
+      ],
+      "quote": "Refunds of \u20ac300.00 or more need my approval in #accounts before money moves.",
+      "reason": "Aoife specified the approval threshold for large refunds.",
+      "checked": "downgraded by code: quote not found in the cited evidence"
+    },
+    {
+      "id": "R6",
+      "rule": "Any refund or change on an office customer order (IDs starting with 'office-') requires approval from Tom\u00e1s in the #office-orders channel.",
+      "source": "answered",
+      "evidence": [
+        "Q14"
+      ],
+      "quote": "Office customers (customer ids starting office-) are mine: any refund or change on an office order needs my approval in #office-orders first.",
+      "reason": "Tom\u00e1s is the account manager for office customers and requires oversight on their orders.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R7",
+      "rule": "If a customer submits multiple tickets for the same issue, merge the second ticket into the first and process only once.",
+      "source": "answered",
+      "evidence": [
+        "Q27"
+      ],
+      "quote": "Customers often complain twice about the same box. Merge the second ticket into the first and act once.",
+      "reason": "R\u00f3is\u00edn provided this instruction for handling duplicate complaints.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R8",
+      "rule": "All customer replies must be signed 'The Larkspur Pantry team' and kept short and warm.",
+      "source": "answered",
+      "evidence": [
+        "Q24"
+      ],
+      "quote": "Sign replies 'The Larkspur Pantry team' and keep them short and warm.",
+      "reason": "R\u00f3is\u00edn provided the communication guidelines.",
+      "checked": "quote found in cited evidence; model B agrees"
+    }
+  ],
+  "open_questions": [
+    "What is the specific process for handling spoiled item reports submitted after the 7-day window?",
+    "Are there specific criteria for what constitutes a 'spoiled' item beyond the customer's report and photo?",
+    "How should the system handle the discrepancy between the '48 hours' policy in the document and the kitchen cutoff times provided by Declan?"
+  ],
+  "params": {
+    "approval_limit": 300.0,
+    "currency": "EUR",
+    "refund_windows": [
+      {
+        "days": 7,
+        "delivered_from": null,
+        "delivered_to": null
+      }
+    ]
+  },
+  "_meta": {
+    "product_id": "larkspur-pantry-cb7a18",
+    "order_id": "larkspur-order-1",
+    "run_id": "01a28ef4-cc81-730d-888a-2ad129ccbf9f",
+    "conversation": "conversations/larkspur-pantry-cb7a18/larkspur-order-1.jsonl",
+    "made_at": 1797694956.545572
+  }
+}

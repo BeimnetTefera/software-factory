@@ -1,0 +1,104 @@
+{
+  "product_summary": "An automated returns management system for outdoor gear that handles standard refunds, late returns (31-60 days) via store credit, and requires manual approval for high-value refunds.",
+  "rules": [
+    {
+      "id": "R1",
+      "rule": "Full refunds are permitted within 30 days of delivery.",
+      "source": "answered",
+      "evidence": [
+        "L3"
+      ],
+      "quote": "Policy 2: full refunds within 30 days of delivery.",
+      "reason": "Explicitly stated in the returns policy document.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R2",
+      "rule": "Returns between 31 and 60 days after delivery are eligible for store credit only, calculated as the original payment minus a $6 label fee.",
+      "source": "answered",
+      "evidence": [
+        "Q7",
+        "Q37",
+        "Q50"
+      ],
+      "quote": "Returns 31 to 60 days after delivery get store credit, not cash: what they paid minus our $6 label fee. Policy section 3.",
+      "reason": "Ivy clarified the late return policy.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R3",
+      "rule": "Refunds exceeding $250 require approval in the #refund-approvals team chat.",
+      "source": "answered",
+      "evidence": [
+        "Q6",
+        "Q15",
+        "Q25",
+        "Q33"
+      ],
+      "quote": "Any refund above $250 needs approval in #refund-approvals before it goes out. Policy section 4.",
+      "reason": "Tom\u00e1s defined the financial approval threshold.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R4",
+      "rule": "Tickets must be routed to the customer operations team if there is an open payment dispute or if the customer has made more than 3 returns in the last 90 days.",
+      "source": "answered",
+      "evidence": [
+        "Q5",
+        "Q24"
+      ],
+      "quote": "Send a ticket to my team (status with_person, no money) when the order has an open payment dispute, or the customer made more than 3 returns in the last 90 days. That's policy section 5.",
+      "reason": "Rosa defined the criteria for manual team intervention.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R5",
+      "rule": "If a ticket lacks an order ID, the system must request it from the customer and set the ticket status to waiting_on_customer.",
+      "source": "answered",
+      "evidence": [
+        "Q18",
+        "Q42"
+      ],
+      "quote": "If the ticket has no order id, reply asking for it and set the ticket to waiting_on_customer. Policy section 6.",
+      "reason": "Ivy provided the procedure for missing order information.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R6",
+      "rule": "The delivery date is considered Day 0.",
+      "source": "answered",
+      "evidence": [
+        "Q8",
+        "Q21",
+        "Q45"
+      ],
+      "quote": "Day 0 is the delivery date.",
+      "reason": "Sam clarified the timeline calculation.",
+      "checked": "quote found in cited evidence; model B agrees"
+    }
+  ],
+  "open_questions": [
+    "Is the $250 approval limit applied per order or per individual line item?",
+    "What is the specific process for handling duplicate return requests?",
+    "What is the exact wording required for denied returns?",
+    "Are there specific KPIs or targets for return rates?"
+  ],
+  "params": {
+    "approval_limit": 250.0,
+    "currency": "USD",
+    "refund_windows": [
+      {
+        "days": 30,
+        "delivered_from": null,
+        "delivered_to": null
+      }
+    ]
+  },
+  "_meta": {
+    "product_id": "halden-trail-bc8f26",
+    "order_id": "ord-c984c588",
+    "run_id": "run-636c2a",
+    "conversation": "conversations/halden-trail-bc8f26/ord-c984c588.jsonl",
+    "made_at": 1797624907.72203
+  }
+}

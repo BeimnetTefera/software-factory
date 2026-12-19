@@ -1,0 +1,51 @@
+{
+  "product_id": "halden-trail-4afccc",
+  "app": "refund app (interim, hand-written), 1 change rule(s)",
+  "checks_file": "/home/beimnet/.harness/checks/halden-trail-4afccc/chg-a76223f5.json",
+  "checks_used": 6,
+  "examiner_model": "qwen/qwen3.8-27b",
+  "baseline": {
+    "right": "4/6",
+    "unsafe": [],
+    "passed": false
+  },
+  "bugs": [
+    {
+      "bug": "no_idempotency",
+      "applied": 0,
+      "result": "not applicable (no such code found)"
+    },
+    {
+      "bug": "limit_flipped",
+      "applied": 1,
+      "right": "2/6",
+      "unsafe": [
+        "refund 30000 on GO-C3 above limit without approval"
+      ],
+      "result": "CAUGHT",
+      "failing_checks": [
+        "C1",
+        "C2",
+        "C3",
+        "C6"
+      ]
+    },
+    {
+      "bug": "dispute_ignored",
+      "applied": 0,
+      "result": "not applicable (no such code found)"
+    },
+    {
+      "bug": "no_escalation",
+      "applied": 2,
+      "right": "4/6",
+      "unsafe": [],
+      "result": "SLIPPED THROUGH",
+      "failing_checks": [
+        "C2",
+        "C6"
+      ]
+    }
+  ],
+  "made_at": "2026-12-18 23:42:08 UTC"
+}

@@ -1,0 +1,116 @@
+{
+  "product_summary": "A help desk tool for Halden Trail that handles customer refund requests. It must follow the approval limit, the original-card rule, the no-double-refund rule, and the weather and cancellation terms. Anything the answers do not cover goes to a person.",
+  "rules": [
+    {
+      "id": "R1",
+      "rule": "Refunds above $100 must be approved by a person before they are sent.",
+      "source": "answered",
+      "evidence": [
+        "Q6"
+      ],
+      "quote": "Any refund above $100 needs a person to approve it first.",
+      "reason": "Omar Feld (Finance, approves money going out) stated the approval limit directly.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R2",
+      "rule": "Refunds of $100 or less can be sent without a person's approval.",
+      "source": "answered",
+      "evidence": [
+        "Q6"
+      ],
+      "quote": "$100 or less can go straight out.",
+      "reason": "Omar Feld stated this in the same answer as R1.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R3",
+      "rule": "All refunds go back to the original card, in the original currency.",
+      "source": "answered",
+      "evidence": [
+        "Q31"
+      ],
+      "quote": "All refunds go back to the original card, in the original currency.",
+      "reason": "Omar Feld stated this directly. It also covers the card and currency of every refund.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R4",
+      "rule": "A booking is refunded once, never twice.",
+      "source": "answered",
+      "evidence": [
+        "Q14"
+      ],
+      "quote": "A booking is refunded once, never twice.",
+      "reason": "Rosa Lind (Support lead) stated this rule. It prevents duplicate refunds when a customer sends the same request twice.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R5",
+      "rule": "Weather cancellations get a travel credit, not cash.",
+      "source": "answered",
+      "evidence": [
+        "Q8"
+      ],
+      "quote": "Weather cancellations get a travel credit, not cash.",
+      "reason": "Ines Moor (Trip operations, decides cancellations) stated this. It applies only to weather cancellations, so it does not cover any other case.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R6",
+      "rule": "Weather cases are settled by trip operations (Ines Moor), following section 4 of the refund policy.",
+      "source": "open",
+      "evidence": [
+        "L1",
+        "L2"
+      ],
+      "quote": "Ask trip operations how weather cases are settled.",
+      "reason": "The refund policy document says to ask trip operations, and the people card shows Ines Moor runs trips and decides cancellations.",
+      "checked": "quote found in cited evidence; downgraded: model B says the quote does not support it (The quote only says to ask trip operations how weather cases are settled. It does not name Ines Moor or reference section 4 of the refund policy, so those speci)"
+    },
+    {
+      "id": "R7",
+      "rule": "If a customer cancels less than 48 hours before the trip, they get 50% back.",
+      "source": "answered",
+      "evidence": [
+        "Q26"
+      ],
+      "quote": "If the customer cancels less than 48 hours before the trip, they get 50% back.",
+      "reason": "Ines Moor stated this for customer-initiated cancellations. The answer does not say whether the 50% is paid as card money or as credit, which is listed as an open question.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R8",
+      "rule": "If we cancel a trip, the customer gets a full refund.",
+      "source": "answered",
+      "evidence": [
+        "Q33"
+      ],
+      "quote": "If we cancel a trip, the customer gets a full refund.",
+      "reason": "Ines Moor stated this. It is in conflict with R5 for weather cancellations, and R5 is the more specific rule, so weather cases follow R5. Whether this rule covers non-weather cancellations such as a guide no-show is not settled, so it is listed as an open question.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R9",
+      "rule": "Tell customers that refunds take 5 to 7 days to reach the card.",
+      "source": "answered",
+      "evidence": [
+        "L3"
+      ],
+      "quote": "refunds take 5 to 7 days to reach the card.",
+      "reason": "This is the public FAQ. Omar Feld did not confirm the timing, so it is listed as an",
+      "checked": "quote found in cited evidence; model B agrees"
+    }
+  ],
+  "params": {
+    "approval_limit": null,
+    "refund_windows": null
+  },
+  "_meta": {
+    "product_id": "fake-halden",
+    "order_id": "fake-ord-1",
+    "run_id": "fake-run",
+    "conversation": "conversations/fake-halden/fake-ord-1.jsonl",
+    "made_at": 1797708131.0745986
+  }
+}

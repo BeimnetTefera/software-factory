@@ -1,0 +1,183 @@
+{
+  "product_summary": "Automated returns and refund processing system for Halden Trail, handling eligibility checks, policy-based decisioning, and team escalation for complex or high-value cases.",
+  "rules": [
+    {
+      "id": "R1",
+      "rule": "Unused items in original condition returned within 30 days of delivery receive a full refund to the original payment method.",
+      "source": "answered",
+      "evidence": [
+        "L17"
+      ],
+      "quote": "R1 Return window. Unused items in original condition returned within 30 days of delivery get a full refund to the original payment method.",
+      "reason": "Policy document defines standard return window.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R2",
+      "rule": "Unused items returned between day 31 and day 60 receive store credit or an exchange; no returns are accepted after day 60 unless defective.",
+      "source": "answered",
+      "evidence": [
+        "L17",
+        "Q8"
+      ],
+      "quote": "R2 Late returns. Unused items returned on day 31 to day 60 get store credit or an exchange, not a refund. After day 60, no return unless R3 applies.",
+      "reason": "Policy document defines late return handling.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R3",
+      "rule": "Defective items are covered for 1 year; offer a replacement first, and refund only if the item is out of stock or the replacement is declined.",
+      "source": "answered",
+      "evidence": [
+        "L17"
+      ],
+      "quote": "R3 Defects. An item defective in normal use is covered for 1 year from delivery, worn or not. Offer a replacement first; if it is out of stock or declined, refund the item in full.",
+      "reason": "Policy document defines defect handling.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R4",
+      "rule": "Final-sale items cannot be returned unless they are defective.",
+      "source": "answered",
+      "evidence": [
+        "L17"
+      ],
+      "quote": "R4 Final sale. Final-sale items cannot be returned unless defective.",
+      "reason": "Policy document defines final sale restrictions.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R5",
+      "rule": "If the return is due to company error, the label is free and the original shipping fee is refunded; otherwise, the shipping fee is not refunded and an $8 label fee is deducted.",
+      "source": "answered",
+      "evidence": [
+        "L17"
+      ],
+      "quote": "R5 Shipping. When the return is Halden Trail's error (wrong item, damaged on arrival, defective), the label is free and the original shipping fee is refunded. Otherwise the shipping fee is not refunded and an $8 label fee is deducted once per return.",
+      "reason": "Policy document defines shipping and label fee rules.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R6",
+      "rule": "Refunds or credits cannot exceed the amount paid for the returned items, minus any previous refunds.",
+      "source": "answered",
+      "evidence": [
+        "L17"
+      ],
+      "quote": "R6 Cap. A refund or credit never exceeds what was paid for the returned items, less anything already refunded on them.",
+      "reason": "Policy document defines refund caps.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R7",
+      "rule": "Items returned without original parts incur a 15% deduction on that item's value.",
+      "source": "answered",
+      "evidence": [
+        "L17",
+        "Q50"
+      ],
+      "quote": "R7 Incomplete returns. An item returned without parts it was sold with gets a 15% deduction on that item.",
+      "reason": "Policy document defines incomplete return penalties.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R8",
+      "rule": "Gift recipients are only eligible for store credit.",
+      "source": "answered",
+      "evidence": [
+        "L17",
+        "Q17"
+      ],
+      "quote": "R8 Gifts. A gift recipient gets store credit only.",
+      "reason": "Policy document defines gift return limitations.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R9",
+      "rule": "Returns require an order number or matching email; if neither is provided, ask the customer and take no further action.",
+      "source": "answered",
+      "evidence": [
+        "L17"
+      ],
+      "quote": "R9 Identification. A return needs an order number or an email that matches the order. Without either, ask the customer and take no other action.",
+      "reason": "Policy document defines identification requirements.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R10",
+      "rule": "Refunds or credits exceeding $250 require approval in the #refund-approvals channel; amounts of $250 or less do not.",
+      "source": "answered",
+      "evidence": [
+        "Q7",
+        "Q14",
+        "Q39"
+      ],
+      "quote": "R10 Approval. Any single refund or credit above $250 waits for approval in #refund-approvals. $250 exactly does not.",
+      "reason": "Explicit instruction from Tomas regarding approval thresholds.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R11",
+      "rule": "Escalate to the team without making a refund decision if there is an injury/safety incident, legal threat, open payment dispute, or more than 3 returns by the customer in 90 days.",
+      "source": "answered",
+      "evidence": [
+        "Q6",
+        "Q23"
+      ],
+      "quote": "R11 Hand to a person. An injury or safety incident; a legal threat; an open payment dispute; more than 3 returns by the same customer in the last 90 days. Those tickets come to my team: pass them to a person and make no refund decision.",
+      "reason": "Explicit instruction from Rosa regarding manual escalation criteria.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R12",
+      "rule": "When receiving a 503 error from the help desk, wait a moment and retry the call using the same idempotency key.",
+      "source": "answered",
+      "evidence": [
+        "Q10",
+        "Q32"
+      ],
+      "quote": "The help desk sometimes returns 503 (service_unavailable), so retry: wait a moment and repeat the same call with the same idempotency key.",
+      "reason": "Explicit instruction from Sam regarding system error handling.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R13",
+      "rule": "Process only one action per approval_id to prevent duplicate payouts from repeated webhooks.",
+      "source": "answered",
+      "evidence": [
+        "Q4",
+        "Q42"
+      ],
+      "quote": "Approval decisions arrive at the app as approval.decided webhooks and can arrive twice: act once per approval_id.",
+      "reason": "Explicit instruction from Sam regarding webhook idempotency.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R14",
+      "rule": "Replies must be plain, short, cite the specific policy clause, and be signed 'Halden Trail Support'.",
+      "source": "open",
+      "evidence": [
+        "Q9"
+      ],
+      "quote": "Replies are plain and short, name the clause, and sign \"Halden Trail Support\".",
+      "reason": "Explicit instruction from Ivy regarding communication style.",
+      "checked": "downgraded by code: quote not found in the cited evidence"
+    }
+  ],
+  "open_questions": [
+    "What is the specific definition of 'wait a moment' for retrying 503 errors?",
+    "What is the exact process for tracking and confirming that an approval has been granted in the #refund-approvals channel?",
+    "Are there specific templates or formats for the 'plain and short' customer replies?"
+  ],
+  "params": {
+    "approval_limit": 250.0,
+    "currency": "USD"
+  },
+  "_meta": {
+    "product_id": "halden-trail-a99a66",
+    "order_id": "halden-order-1",
+    "run_id": "01a27f92-80df-75cf-a7df-abeaed1f1507",
+    "conversation": "conversations/halden-trail-a99a66/halden-order-1.jsonl",
+    "made_at": 1797437041.960198
+  }
+}

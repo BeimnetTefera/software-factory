@@ -1,0 +1,51 @@
+{
+  "product_summary": "Larkspur Pantry box desk: an end-to-end helpdesk that handles customer tickets to skip, pause, cancel, change addresses, swap meals, and report missing or spoiled items. It must respect the kitchen packing cutoffs (Irish time), allergen rules, the refund rules owned by accounts, and the separate approval path for office (office-) customers. Anything nobody has answered is handed to a person.",
+  "rules": [
+    {
+      "id": "R1",
+      "rule": "Apply skip, pause and change requests against the packing cutoff for the affected delivery day (Tuesday boxes close Sunday 18:00, Thursday boxes close Tuesday 18:00, Saturday boxes close Thursday 18:00, all Irish time), not the 48-hour rule.",
+      "source": "open",
+      "evidence": [
+        "Q9",
+        "L3"
+      ],
+      "quote": "Each delivery day has a packing cutoff in Irish time: Tuesday boxes close Sunday 18:00, Thursday boxes Tuesday 18:00, Saturday boxes Thursday 18:00.",
+      "reason": "Declan owns packing and cutoffs. The kitchen cutoff record (L3) matches his answer. The packing cutoff is the real deadline.",
+      "checked": "quote found in cited evidence; downgraded: model B says the quote does not support it (The quote gives the packing cutoff times for each delivery day, which matches the rule's times. But it never says that skip, pause or change requests are assess)"
+    },
+    {
+      "id": "R2",
+      "rule": "A skip, pause or change requested after the packing cutoff for a delivery day applies to the following week's box for that delivery day.",
+      "source": "answered",
+      "evidence": [
+        "Q9"
+      ],
+      "quote": "A change after the cutoff applies to the following week.",
+      "reason": "Declan states this directly. It also answers the question of which week a late request affects.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R3",
+      "rule": "Do not apply the 48-hour window stated on the 'Changing your box' page; it is out of date.",
+      "source": "answered",
+      "evidence": [
+        "Q9",
+        "L4"
+      ],
+      "quote": "The 'Changing your box' page saying 48 hours is out of date.",
+      "reason": "Declan says the page is out of date, and the policy page itself is dated 2025-09-",
+      "checked": "quote found in cited evidence; model B agrees"
+    }
+  ],
+  "params": {
+    "approval_limit": null,
+    "refund_windows": null
+  },
+  "_meta": {
+    "product_id": "larkspur-pantry-897da3",
+    "order_id": "larkspur-order-1",
+    "run_id": "01a2900a-a25e-774f-aa63-dbd8ceb4831a",
+    "conversation": "conversations/larkspur-pantry-897da3/larkspur-order-1.jsonl",
+    "made_at": 1797713997.5971286
+  }
+}

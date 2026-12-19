@@ -1,0 +1,55 @@
+{
+  "product_summary": "An automated refund processing system that issues refunds based on customer requests, capped at the original purchase amount.",
+  "rules": [
+    {
+      "id": "R1",
+      "rule": "Refunds must not exceed the amount originally paid by the customer.",
+      "source": "answered",
+      "evidence": [
+        "Q1",
+        "Q2",
+        "Q3",
+        "Q4",
+        "Q5",
+        "Q7",
+        "Q10",
+        "Q12",
+        "Q13",
+        "Q14",
+        "Q15",
+        "Q16",
+        "Q17",
+        "Q18"
+      ],
+      "quote": "Refund what the customer asks for, up to what they paid.",
+      "reason": "This is the only actionable policy provided by the stakeholder.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R2",
+      "rule": "All refund requests exceeding the approval limit must be routed to a human for manual review.",
+      "source": "default",
+      "evidence": [],
+      "quote": null,
+      "reason": "Safety default to prevent unauthorized financial loss since no specific approval limit was provided."
+    }
+  ],
+  "open_questions": [
+    "What is the specific approval limit for automated refunds?",
+    "What currency should be used for refund calculations?",
+    "What specific information must be included in the customer notification?",
+    "How should the system handle duplicate refund requests for the same order?",
+    "Are there any time-based constraints or deadlines for processing refunds?"
+  ],
+  "params": {
+    "approval_limit": null,
+    "currency": null
+  },
+  "_meta": {
+    "product_id": "contract-check-shop-rder-1",
+    "order_id": "check-order-1",
+    "run_id": "01a27f5f-6cdf-746b-a661-15812af073bd",
+    "conversation": "conversations/contract-check-shop-rder-1/check-order-1.jsonl",
+    "made_at": 1797433418.2318208
+  }
+}

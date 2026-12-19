@@ -1,0 +1,34 @@
+[
+  {
+    "order_id": "larkspur-change-1",
+    "text": "Two changes from now: refunds for missing items over \u20ac20 need Aoife's approval in #accounts (no approval was needed below \u20ac300 before), and spoiled items with a photo are refunded to the card instead of credited. Thursday's packing cutoff moves to Tuesday 12:00.",
+    "summary": "Three changes: missing-item refunds over \u20ac20 need Aoife's approval in #accounts; spoiled meals with a photo are refunded to the card instead of store credit; Thursday's packing cutoff moves to Tuesday 12:00.",
+    "rules": [
+      {
+        "rule": "A missing item refund over \u20ac20 needs Aoife's approval in #accounts before it is done. Missing-item refunds of \u20ac20 or less are not covered by this change.",
+        "replaces": [
+          "R5"
+        ]
+      },
+      {
+        "rule": "For a spoiled meal: without a photo, ask the customer for a photo and move no money; with a photo, refund the meal's price to the customer's card (not store credit).",
+        "replaces": [
+          "R6"
+        ]
+      },
+      {
+        "rule": "Thursday boxes close Tuesday 12:00 Irish time. Tuesday boxes close Sunday 18:00 and Saturday boxes close Thursday 18:00, as before.",
+        "replaces": [
+          "R1"
+        ]
+      }
+    ],
+    "approval_limit": null,
+    "refund_windows": null,
+    "unclear": [
+      "The change says 'no approval was needed below \u20ac300 before', but the current approval limit is None and R17 sends every refund to Aoife"
+    ],
+    "how": "model",
+    "ts": 1797717317.806921
+  }
+]

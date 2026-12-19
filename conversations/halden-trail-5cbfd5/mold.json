@@ -1,0 +1,93 @@
+{
+  "product_summary": "Automated returns processing system for outdoor gear, handling refunds, store credit, and exchanges while enforcing policy-based decision-making and team escalation for complex cases.",
+  "rules": [
+    {
+      "id": "R1",
+      "rule": "Full refunds are provided for returns within 30 days of delivery.",
+      "source": "answered",
+      "evidence": [
+        "L3"
+      ],
+      "quote": "Policy 2: full refunds within 30 days of delivery.",
+      "reason": "Explicitly stated in the returns policy document.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R2",
+      "rule": "Returns between 31 and 60 days after delivery receive store credit equal to the original payment minus a $6 label fee.",
+      "source": "answered",
+      "evidence": [
+        "Q7",
+        "Q21",
+        "Q36"
+      ],
+      "quote": "Returns 31 to 60 days after delivery get store credit, not cash: what they paid minus our $6 label fee. Policy section 3.",
+      "reason": "Policy for late returns provided by the support team lead.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R3",
+      "rule": "Refunds exceeding $250 require approval in the #refund-approvals team chat.",
+      "source": "answered",
+      "evidence": [
+        "Q6",
+        "Q33",
+        "Q45"
+      ],
+      "quote": "Any refund above $250 needs approval in #refund-approvals before it goes out. Policy section 4.",
+      "reason": "Financial control limit set by the finance lead.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R4",
+      "rule": "Escalate to the operations team (status with_person) if there is an open payment dispute or the customer has made more than 3 returns in the last 90 days.",
+      "source": "answered",
+      "evidence": [
+        "Q5",
+        "Q42"
+      ],
+      "quote": "Send a ticket to my team (status with_person, no money) when the order has an open payment dispute, or the customer made more than 3 returns in the last 90 days. That's policy section 5.",
+      "reason": "Operational risk management policy provided by the head of customer operations.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R5",
+      "rule": "If a ticket lacks an order ID, request it from the customer and set the ticket status to waiting_on_customer.",
+      "source": "answered",
+      "evidence": [
+        "Q18"
+      ],
+      "quote": "If the ticket has no order id, reply asking for it and set the ticket to waiting_on_customer. Policy section 6.",
+      "reason": "Standard procedure for missing information provided by the support team lead.",
+      "checked": "quote found in cited evidence; model B agrees"
+    },
+    {
+      "id": "R6",
+      "rule": "Every communication to the customer must cite the specific policy section that justifies the decision.",
+      "source": "answered",
+      "evidence": [
+        "Q12"
+      ],
+      "quote": "Every reply must name the policy section it rests on, like 'Policy 2: 30-day refunds'.",
+      "reason": "Requirement for transparency and policy adherence.",
+      "checked": "quote found in cited evidence; model B agrees"
+    }
+  ],
+  "open_questions": [
+    "What is the policy for returns made after 60 days?",
+    "How should the system handle duplicate return requests for the same order line?",
+    "What specific information must be provided to the customer when a return is rejected?",
+    "What are the technical failure conditions or forbidden actions during an automated refund?"
+  ],
+  "params": {
+    "approval_limit": 250.0,
+    "currency": "USD"
+  },
+  "_meta": {
+    "product_id": "halden-trail-5cbfd5",
+    "order_id": "ord-0295e194",
+    "run_id": "run-b691fa",
+    "conversation": "conversations/halden-trail-5cbfd5/ord-0295e194.jsonl",
+    "made_at": 1797436094.0957024
+  }
+}
