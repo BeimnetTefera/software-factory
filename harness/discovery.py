@@ -27,9 +27,9 @@ from .world import World, is_lookup
 
 MAX_QUESTIONS = 50   # the world allows 60; keep 10 for after the change order (Day 3: 40 sometimes left facts unfound)
 MAX_LOOKS = 24   # Day 3 real run: policy pages (list + one read each) were never read
-FIRST_ROUND = 20     # questions planned in one go, covering every topic
-FOLLOW_UPS = 10      # per follow-up round
-FOLLOW_UP_ROUNDS = 3
+FIRST_ROUND = 8      # Day 7: was 20 planned blind (40% of the budget before any answer was seen)
+FOLLOW_UPS = 8       # per follow-up round: small rounds, so the model sees answers and corrects itself often
+FOLLOW_UP_ROUNDS = 6
 
 # Day 3 lesson: planning ONE question per model call cost 25+ calls, hit the 8,000 tokens/min limit, fell back to a
 # weaker model that stopped early, and swung between 3/7 and 5/7 facts. Rounds: plan many, ask many, then follow up.
@@ -47,7 +47,16 @@ Choose what to READ first with the lookup tools (who is who, documents, evidence
 hold a rule. Return JSON {"looks": [{"tool": "<lookup tool>", "args": {...}, "why": "..."}]} (empty list if nothing more)."""
 
 ASK_PLAN = CONTEXT + """
-Write the next questions. Return JSON {"questions": [{"person": "<id from the people list>", "topic": "...", "question": "..."}]}
+First REFLECT on the transcript, then write the next questions. Return JSON
+{"reflection": {"owners": {"<person id>": "<what this person said they own, in their words>"},
+                "known": ["<facts already found>"],
+                "unknown": ["<cases or topics still not covered, with whose area they are in>"],
+                "not_working": ["<questions or wordings that brought only REPEAT / NO ANSWER, and why>"]},
+ "questions": [{"person": "<id from the people list>", "topic": "...", "question": "..."}]}
+The questions must follow from the reflection: each one targets an item in "unknown", goes to the person whose
+area it is in ("owners"), and never repeats anything in "not_working". Ask each question to ONE person: never send
+the same question to several people. People own more than money: operations, scheduling, cutoffs, what goes out,
+customer types... cover whatever each person said they own, even if the request does not mention it.
 Rules: one topic per question; short; use the concrete words of the business (amount, limit, approve, duplicate,
 twice, cancel, hours, notice, weather, card, target...); never repeat a question already asked.
 Follow-ups: an answer marked REPEAT means that wording only brings back an old fact: if its topic still has an
@@ -91,6 +100,7 @@ class Discovery:
         self.convo = Path("conversations") / self.product_id / f"{self.order_id}.jsonl"
         self.mold_path = Path("var/products") / self.product_id / "mold.json"
         self.items = []  # [{"id": "Q1"|"L1", ...}] in order
+        self.reflection = None  # Day 7: the planner's own notes from the last round (what each person owns, what failed)
 
     def record(self, item):
         self.items.append(item)
@@ -103,7 +113,7 @@ class Discovery:
         for it in self.items:
             if it["kind"] == "look":
                 lines.append(f"[{it['id']}] looked at {it['tool']} {json.dumps(it['args'])}: {json.dumps(it['out'], default=str)[:1500]}")
-            elif it["kind"] == "error":
+            elif it["kind"] in ("error", "reflect"):
                 continue
             else:
                 rep = (f"  REPEAT of {it['repeat_of']}" if it.get("repeat_of") else "") + ("  NO ANSWER" if it.get("no_answer") else "")
@@ -184,21 +194,30 @@ class Discovery:
         self.read_all_pages()
         self.suggested_first()
         # 2. one full round of questions, then follow-up rounds
+        dry = 0
         for rnd, size in enumerate([FIRST_ROUND] + [FOLLOW_UPS] * FOLLOW_UP_ROUNDS):
             left = MAX_QUESTIONS - self.asked
             if left <= 0:
                 break
-            plan = self._ask_model(ASK_PLAN, f"Round {rnd + 1}. Write at most {min(size, left)} questions. Questions left: {left}.",
-                                   ("questions",), f"discovery.questions.r{rnd + 1}")
+            last = f"\nYour reflection from the last round:\n{json.dumps(self.reflection)}\n" if self.reflection else ""
+            plan = self._ask_model(ASK_PLAN, f"Round {rnd + 1}. Write at most {min(size, left)} questions. Questions left: {left}.{last}",
+                                   ("reflection", "questions"), f"discovery.questions.r{rnd + 1}")
+            if (plan or {}).get("reflection"):
+                self.reflection = plan["reflection"]
+                self.record({"id": f"F{rnd + 1}", "kind": "reflect", "round": rnd + 1, "reflection": plan["reflection"]})
             qs = (plan or {}).get("questions") or []
-            new = 0
+            new, fresh = 0, 0
             for q in qs[: min(size, left)]:
                 person, text = q.get("person"), (q.get("question") or "").strip()
                 if self.ask(person, text, q.get("topic")):
                     new += 1
-                    if self.items[-1].get("no_answer"):
-                        self.ask_around(person, text, q.get("topic"))
-            if new == 0:
+                    fresh += not (self.items[-1].get("repeat_of") or self.items[-1].get("no_answer"))
+                    # Day 7: code no longer re-sends an unanswered question to the others (ask_around): 29 of 50
+                    # Larkspur answers were "same answer as before". The model sees NO ANSWER and picks who is next.
+            dry = dry + 1 if fresh == 0 else 0
+            if new == 0 or dry >= 2:
+                # Day 7 fake run: 42 of 50 answers were repeats after every fact was found. One empty round as the
+                # stop found 6/7 facts; two empty rounds in a row is the stop.
                 break
         return {"questions": self.asked, "resumed_with": resumed, "looks": self.looks,
                 "seconds": round(time.time() - started, 1), "conversation": str(self.convo)}
@@ -211,8 +230,10 @@ class Discovery:
             out = {"error": str(err)[:300]}
         self.record({"id": f"L{self.looks}", "kind": "look", "tool": tool, "args": args, "out": out, "why": why})
 
-    INTRO = ("What is your role, what are you responsible for, and which rules or decisions about our returns "
-             "and refunds do you own? What should the software know from you?")
+    # Day 7 (Larkspur): this said "rules or decisions about our returns and refunds": the kitchen lead answered "ask me
+    # about the kitchen, cutoffs or what goes in a box" 6 times and his rules were never found. No domain words here.
+    INTRO = ("What is your role, what are you responsible for, and which rules or decisions do you own? "
+             "What should the software know from you?")
 
     def suggested_first(self):
         """Plain code, before any planned question: every person is asked who they are and what they own (the plan
