@@ -95,7 +95,12 @@ def _routes(role):
         if e("MODEL_C_OPENROUTER"):  # Day 7: Groq's free daily limits ran out before; a paid non-Gemini model behind them
             routes += expand("openrouter", e("MODEL_C_OPENROUTER"))
         return routes
-    raise LLMError(f"unknown role {role!r} (use 'A', 'B' or 'C')")
+    if role == "I":
+        # v2: the investigator decides who was wrong (builder, check, mold, world). Never the builder's family (Pi is
+        # Gemini). MODEL_I_OPENROUTER first if set, then the examiner's routes.
+        routes = expand("openrouter", e("MODEL_I_OPENROUTER")) if e("MODEL_I_OPENROUTER") else []
+        return routes + _routes("C")
+    raise LLMError(f"unknown role {role!r} (use 'A', 'B', 'C' or 'I')")
 
 
 # Day 3: Groq's free tier also allows only 100 requests/DAY per model. A route that said "come back in 14 min"

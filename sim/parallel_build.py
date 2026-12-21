@@ -36,7 +36,8 @@ def stand_in(name, secs=0.0, out=None):
 
 
 def gate_out(s):
-    return {"gate": {"passed": s.get("round", 0) >= FAIL_ROUNDS}}
+    passed = s.get("round", 0) >= FAIL_ROUNDS
+    return {"gate": {"passed": passed, **({} if passed else {"record": "rec.json", "feedback": ["R1: wrong"]})}}
 
 
 def feedback_out(s):
@@ -52,6 +53,8 @@ def build(first):
     B.implement = stand_in("implement", 1.0, lambda s: {"implement": {"app_dir": "x"}})
     B.gate = stand_in("gate", out=gate_out)
     B.feedback = stand_in("feedback", out=feedback_out)
+    B.investigate = stand_in("investigate", out=lambda s: {"investigations": (s.get("investigations") or []) + [{"round": s.get("round", 0)}]})
+    B.give_up = stand_in("give_up", out=lambda s: {"release": {"ok": False, "released": False}})
     B.release = stand_in("release", out=lambda s: {"release": {"ok": True}})
     return B._graph(first).compile(checkpointer=InMemorySaver())
 
@@ -62,6 +65,7 @@ def check(cond, what):
 
 
 def main():
+    global FAIL_ROUNDS
     ok = True
     for first in ("discover", "understand_change"):
         log.clear()
@@ -83,6 +87,20 @@ def main():
         ok &= check(len(runs["implement"]) == FAIL_ROUNDS + 1, f"builder ran {len(runs['implement'])} rounds")
         ok &= check(len(res["steps"]) == len(log), f"steps kept every line: {len(res['steps'])}/{len(log)}")
         ok &= check(res["release"]["ok"], "released")
+
+    # v2: a gate that never passes -> investigate every round, MAX_ROUNDS + ESCALATE_ROUNDS rounds, then give up
+    saved, FAIL_ROUNDS = FAIL_ROUNDS, 99
+    log.clear()
+    g = build("discover")
+    res = g.invoke({"order_id": "o-never"}, {"configurable": {"thread_id": "t-never"}})
+    names = [n for n, *_ in log]
+    total = B.MAX_ROUNDS + B.ESCALATE_ROUNDS
+    print(f"\n[never passes] {names}")
+    ok &= check(names.count("gate") == total, f"gate ran {names.count('gate')} rounds (= {B.MAX_ROUNDS} + {B.ESCALATE_ROUNDS} escalated)")
+    ok &= check(names.count("investigate") == total, "every failed round was investigated")
+    ok &= check(names[-1] == "give_up" and "release" not in names, "nothing released: the order gave up")
+    ok &= check(res["release"].get("released") is False, "the result says not released")
+    FAIL_ROUNDS = saved
 
     # 5. crash in the parallel step: implement dies, write_checks had finished
     log.clear()

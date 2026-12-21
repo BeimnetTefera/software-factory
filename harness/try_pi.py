@@ -54,7 +54,7 @@ def main():
     ap.add_argument("--paid", action="store_true", help="use GEMINI_PAID_API_KEY instead of the free key")
     a = ap.parse_args()
     print(f"Langfuse: {'on' if tracing.client() else 'off (add LANGFUSE_* to .env)'}")
-    a.model = a.model or pi_builder.models(a.paid)[0]
+    a.model = a.model or pi_builder.default_models(a.paid)[0]
     if a.task:
         return run(" ".join(a.task), a.model, a.paid)
     print("One task per line; empty line or Ctrl+D to stop.")

@@ -42,6 +42,11 @@ from . import deploy, store
 
 DB = Path("var/graph.db")
 MAX_ROUNDS = int(os.environ.get("BUILD_MAX_ROUNDS", "3"))  # Day 6: 2 on the paid key (one shift of 6 Pi rounds cost ~$1)
+# v2: after MAX_ROUNDS rounds on Pi's usual model, ESCALATE_ROUNDS more on a stronger model (same workspace, the mold,
+# Pi's own code and the investigator's diagnosis; never the hidden checks). If those fail too, the order FAILS:
+# nothing unchecked is released (Week 2 released the hand-written app ungated and recorded "passed").
+ESCALATE_ROUNDS = int(os.environ.get("BUILD_ESCALATE_ROUNDS", "2"))
+ESCALATE_MODEL = os.environ.get("PI_ESCALATE_MODEL", "openrouter/google/gemini-3.1-pro-preview")
 
 
 class Build(TypedDict, total=False):
@@ -58,6 +63,8 @@ class Build(TypedDict, total=False):
     gate: dict
     round: int
     feedback: list
+    investigations: list     # v2: per failed round, the investigator's verdicts and what was done with them
+    escalated: bool
     release: dict
     steps: Annotated[list, operator.add]  # [{"step", "round", "seconds", "at"}]: each step adds its own line (D8);
                                           # a reducer, because write_checks and implement run in the same step
@@ -193,8 +200,13 @@ def write_checks(s):
         return _step("write_checks", s, t0, checks={"stand_in": True, "note": "no real world: no checks"})
     store.set_order(s["order_id"], state="building", stage="evaluate", note="the examiner is writing hidden checks")
     try:
-        saved = G.write_checks(s["product_id"], s["order_id"], _order(s).get("run_id", ""))
+        from . import lessons as L
+        les = L.load_for("examiner", f"{s['product_id']}/{s['order_id']}")
+        saved = G.write_checks(s["product_id"], s["order_id"], _order(s).get("run_id", ""), order=_order(s),
+                               lessons=L.as_text(les))
         return _step("write_checks", s, t0, checks={"count": len(saved["checks"]), "model": saved.get("model"),
+                                                    "rejected": len(saved.get("rejected") or []), "rewrite": saved.get("rewrite"),
+                                                    "lessons": [l["id"] for l in les],
                                                     "rules": sorted({str(c.get("rule_id")) for c in saved["checks"]})})
     except Exception as err:
         return _step("write_checks", s, t0, checks={"failed": str(err)[:300], "count": 0})
@@ -223,16 +235,28 @@ def implement(s):
     _budget("implement", s)
     pid, o = s["product_id"], _order(s)
     w = _real_world(s)
-    if not w or os.environ.get("BUILDER") == "handwritten":
-        # Day 7: BUILDER=handwritten releases the hand-written app (the one the Larkspur fixes went into) without Pi
+    if not w:
+        # no real world (local tests without a world): the hand-written app stands in, and says so
         from .orders import _app_for
         app_dir, _env, notes = _app_for(pid)
         return _step("implement", s, t0, implement={"stand_in": True, "app_dir": str(app_dir), "notes": notes})
+    if os.environ.get("BUILDER") == "handwritten":
+        # v2: the hand-written app is a builder like any other: it goes through the gate (Week 2: it skipped it)
+        from .orders import _app_for
+        app_dir, _env, notes = _app_for(pid)
+        return _step("implement", s, t0, implement={"stand_in": False, "handwritten": True, "app_dir": str(app_dir),
+                                                    "notes": notes, "model": "hand-written"})
     store.set_order(s["order_id"], state="building", stage="implement", note=f"Pi is writing the app (round {s.get('round', 0)})")
+    from . import lessons as L, worldinfo
+    raw = Client(w["mcp_url"], w["app_token"], name=f"builder-{pid}").tools()
+    worldinfo.save_tools(pid, raw)  # the gate's stand-in world is built from exactly these
     tools = [{"name": t["name"], "description": t.get("description", "")[:400],
               "arguments": t.get("inputSchema", {}).get("properties", {}), "required": t.get("inputSchema", {}).get("required", [])}
-             for t in Client(w["mcp_url"], w["app_token"], name=f"builder-{pid}").tools()]
-    ws = pi_builder.prepare(pid, o, tools, feedback=(s.get("feedback") or [])[-1:] and s["feedback"][-1].get("lines"))
+             for t in raw]
+    les = L.load_for("builder", f"{pid}/{s['order_id']}")
+    escalate = s.get("round", 0) >= MAX_ROUNDS
+    ws = pi_builder.prepare(pid, o, tools, feedback=(s.get("feedback") or [])[-1:] and s["feedback"][-1].get("lines"),
+                            lessons=L.as_text(les))
     repo = github.ensure_repo(pid, f"{o.get('client_name')}: app built by the delivery harness (run {o.get('run_id')})")
     prod = Path("var/products") / pid
     mold = json.loads((prod / "mold.json").read_text()) if (prod / "mold.json").exists() else {"rules": []}
@@ -245,7 +269,8 @@ def implement(s):
                                           str(ch.get("text") or "")))
     log = Path("var/logs") / f"{pid}-pi.log"
     try:
-        model, secs, trace = pi_builder.run_pi(pid, log, {"order": s["order_id"], "version": s["version"], "round": s.get("round", 0)})
+        model, secs, trace = pi_builder.run_pi(pid, log, {"order": s["order_id"], "version": s["version"], "round": s.get("round", 0)},
+                                               models=[ESCALATE_MODEL] if escalate else None)
         problem = pi_builder.smoke(pid)
     except pi_builder.BuildError as err:  # Day 6: Pi out of quota is a failed ROUND (-> feedback / fallback), not a failed order
         model, secs, trace, problem = None, None, None, f"Pi could not finish: {str(err)[:300]}"
@@ -257,46 +282,107 @@ def implement(s):
                                  f"Implements {refs}\nRun {o.get('run_id')}, order {s['order_id']}.")
     return _step("implement", s, t0, implement={"stand_in": False, "app_dir": str(ws), "model": model, "pi_seconds": secs,
                                                 "commit": sha, "repo": repo.get("html_url"), "issues": issues, "smoke": problem,
-                                                "trace": trace})
+                                                "trace": trace, "lessons": [l["id"] for l in les]},
+                 escalated=bool(escalate) or s.get("escalated", False))
 
 
 def gate(s):
-    """D5: run the hidden checks against Pi's app. After MAX_ROUNDS failed rounds the hand-written app is released
-    instead (the fallback the user's harness discloses in CLAIMS.md)."""
+    """Run the hidden checks against the built app in the client's own stand-in world (harness v2: never forced to
+    pass; a stand-in app with no world is the only thing released without checks, and it says so)."""
     from . import gate as G
     t0 = time.time()
     _budget("gate", s)
     imp = s.get("implement") or {}
     if imp.get("stand_in"):
-        return _step("gate", s, t0, gate={"stand_in": True, "passed": True, "note": "stand-in app: no checks run"})
+        return _step("gate", s, t0, gate={"stand_in": True, "passed": True, "note": "no real world: stand-in app, no checks run"})
     store.set_order(s["order_id"], state="building", stage="evaluate", note=f"gate: running hidden checks (round {s.get('round', 0)})")
     saved_path = G.CHECKS / s["product_id"] / f"{s['order_id']}.json"
     if imp.get("smoke"):
         res = {"passed": False, "results": [], "feedback": [f"the code does not run: {imp['smoke']}"]}
-    elif not saved_path.exists():
-        res = {"passed": True, "results": [], "feedback": [], "note": "examiner wrote no checks: released unchecked (gap)"}
+    elif not saved_path.exists() or not json.loads(saved_path.read_text()).get("checks"):
+        res = {"passed": False, "results": [], "feedback": [], "note": "the examiner wrote no usable checks: nothing can be released"}
     else:
-        res = G.run_checks(s["product_id"], imp["app_dir"], json.loads(saved_path.read_text()), _app_env(s["product_id"], imp["app_dir"]))
+        res = G.run_checks(s["product_id"], imp["app_dir"], json.loads(saved_path.read_text()),
+                           _app_env(s["product_id"], imp["app_dir"]), round_no=s.get("round", 0), order_id=s["order_id"])
     res["round"] = s.get("round", 0)
-    if not res["passed"] and s.get("round", 0) + 1 >= MAX_ROUNDS:
-        from .orders import _app_for
-        app_dir, _env, notes = _app_for(s["product_id"])
-        return _step("gate", s, t0, gate={**res, "passed": True, "fallback": True},
-                     implement={**imp, "fallback_from": imp.get("commit"), "stand_in": True, "app_dir": str(app_dir),
-                                "notes": f"FALLBACK after {MAX_ROUNDS} failed gate rounds: {notes}"})
     return _step("gate", s, t0, gate=res)
 
 
 def after_gate(s):
-    return "release" if (s.get("gate") or {}).get("passed") else "feedback"
+    g = s.get("gate") or {}
+    if g.get("passed"):
+        return "release"
+    if not g.get("record"):  # nothing ran (no checks, or the code does not parse): no evidence to investigate
+        return "feedback" if g.get("feedback") and _rounds_left(s) else "give_up"
+    return "investigate"
+
+
+def _rounds_left(s):
+    return s.get("round", 0) + 1 < MAX_ROUNDS + ESCALATE_ROUNDS
+
+
+def investigate(s):
+    """v2: decide who was wrong for each failed check, and send each fix where it belongs (investigator.py)."""
+    from . import investigator as I, lessons as L
+    t0 = time.time()
+    _budget("investigate", s)
+    pid, oid = s["product_id"], s["order_id"]
+    g = s.get("gate") or {}
+    store.set_order(oid, state="building", stage="evaluate", note=f"investigating failed checks (round {s.get('round', 0)})")
+    out = {"round": s.get("round", 0), "right": g.get("right")}
+    try:
+        res = I.investigate(pid, (s.get("implement") or {}).get("app_dir"), g["record"], _order(s).get("run_id", ""))
+        n_checks = len(g.get("results") or [])
+        routed = I.route(res["verdicts"], n_checks)
+        out.update({"verdicts": res["verdicts"], "model": res.get("model"),
+                    "blame": {k: [v["check_id"] for v in routed[k]] for k in ("builder", "check", "mold", "world")},
+                    "not_set_aside": routed["not_set_aside"]})
+        if routed["check"]:
+            out["checks_fixed"] = I.fix_checks(pid, oid, routed["check"], _order(s).get("run_id", ""))
+        if routed["mold"]:
+            out["asked"] = I.ask_about_rules(pid, {**_order(s), "world": store.unj(_order(s)["world"]) or {}},
+                                             routed["mold"], _order(s).get("run_id", ""))
+            changed_rules = set((out["asked"] or {}).get("rules_changed") or [])
+            settled = [v for v in routed["mold"] if (v.get("rule_id") or I._rule_of(pid, oid, v["check_id"])) in changed_rules]
+            if settled:  # the rule changed: the check must follow the new rule
+                out["checks_fixed_after_rule"] = I.fix_checks(pid, oid, [{**v, "fix": "the rule was updated by the client: test the new rule"} for v in settled])
+            rest = [v["check_id"] for v in routed["mold"] if v not in settled]
+            if rest:
+                out["set_aside"] = I.set_aside(pid, oid, rest, "rule unclear and the client's person could not settle it")
+        if routed["world"]:
+            out["set_aside_world"] = I.set_aside(pid, oid, [v["check_id"] for v in routed["world"]], "stand-in world error (ours)")
+        out["lessons"] = L.learn(res["verdicts"], f"{pid}/{oid}")
+        out["builder_lines"] = I.builder_lines(routed)
+    except Exception as err:  # no investigator answer: the builder gets the judge's plain symptoms, as before
+        out["failed"] = str(err)[:300]
+        out["builder_lines"] = g.get("feedback") or []
+    return _step("investigate", s, t0, investigations=(s.get("investigations") or []) + [out])
+
+
+def after_investigate(s):
+    if not _rounds_left(s):
+        return "give_up"
+    return "feedback"
 
 
 def feedback(s):
-    """Rule + symptom only (gate._symptom never puts a check's values in a line)."""
+    """The builder's feedback: the investigator's notes (cause + fix, no check values) and the judge's symptoms."""
     t0 = time.time()
-    lines = (s.get("gate") or {}).get("feedback") or ["some checks failed"]
+    inv = (s.get("investigations") or [{}])[-1] if (s.get("investigations") or [{}])[-1].get("round") == s.get("round", 0) else {}
+    lines = list(dict.fromkeys((inv.get("builder_lines") or []) + ((s.get("gate") or {}).get("feedback") or []))) or ["some checks failed"]
     fb = (s.get("feedback") or []) + [{"round": s.get("round", 0), "lines": lines}]
     return _step("feedback", s, t0, feedback=fb, round=s.get("round", 0) + 1)
+
+
+def give_up(s):
+    """v2: no round left. Nothing is released; the order fails with its reasons (gate records + verdicts)."""
+    from . import lessons as L
+    t0 = time.time()
+    g = s.get("gate") or {}
+    L.settle(f"{s['product_id']}/{s['order_id']}")
+    note = f"not released: the gate failed after {s.get('round', 0) + 1} round(s) (last {g.get('right', '?')}, unsafe {len(g.get('unsafe') or [])})"
+    store.set_order(s["order_id"], state="failed", stage="evaluate", note=note)
+    return _step("give_up", s, t0, release={"released": False, "note": note})
 
 
 def release(s):
@@ -345,6 +431,8 @@ def release(s):
         if is_change:
             change.log(pid, s["order_id"], "switched", frm=old, to=version)
     rel = {"product_id": pid, "version": version, "repo_url": repo_url, "commit_sha": commit_sha, "notes": notes}
+    from . import lessons as L
+    L.settle(f"{pid}/{s['order_id']}")
     store.set_order(s["order_id"], state="live", stage="live", note=f"{version} is live", release=rel)
     store.event("order.live", pid, order_id=s["order_id"], version=version)
     if is_change:
@@ -363,7 +451,7 @@ def _graph(first):
     g = StateGraph(Build)
     for name, fn in [("start", start), (first, discover if first == "discover" else understand_change),
                      ("write_checks", write_checks), ("implement", implement), ("gate", gate),
-                     ("feedback", feedback), ("release", release)]:
+                     ("investigate", investigate), ("feedback", feedback), ("give_up", give_up), ("release", release)]:
         g.add_node(name, fn)
     if first == "discover":
         g.add_node("mold", mold)
@@ -381,9 +469,11 @@ def _graph(first):
     # runs again (feedback -> implement -> gate): the hidden checks stay the same.
     g.add_edge("write_checks", "gate")
     g.add_edge("implement", "gate")
-    g.add_conditional_edges("gate", after_gate, ["release", "feedback"])
+    g.add_conditional_edges("gate", after_gate, ["release", "investigate", "feedback", "give_up"])
+    g.add_conditional_edges("investigate", after_investigate, ["feedback", "give_up"])
     g.add_edge("feedback", "implement")
     g.add_edge("release", END)
+    g.add_edge("give_up", END)
     return g
 
 
@@ -436,7 +526,7 @@ def run(order_id):
     else:
         result = graph.invoke({"order_id": order_id}, cfg)
     if not (result.get("gate") or {}).get("passed"):
-        raise RuntimeError(f"gate failed after {result.get('round', 0)} round(s): not released")
+        raise RuntimeError((result.get("release") or {}).get("note") or f"gate failed after {result.get('round', 0)} round(s): not released")
     return result
 
 

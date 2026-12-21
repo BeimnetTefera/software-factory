@@ -185,7 +185,7 @@ def main():
     brief(m, ws)
     print(f"\n  mold:  {ws}/mold.json  (+ BRIEF.md, what Pi reads)\n  tests: {test_file}  (hidden from Pi)")
 
-    model = P.models(a.paid)[0]
+    model = P.default_models(a.paid)[0]
     passed, results, traces = False, [], []
     for rnd in range(ROUNDS):
         step(4, f"BUILD round {rnd + 1}/{ROUNDS}: Pi ({model}, {'paid' if a.paid else 'free'} key)")
