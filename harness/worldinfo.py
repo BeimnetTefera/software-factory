@@ -1,0 +1,120 @@
+"""What the harness knows about a client's world, from that client's own records (harness v2).
+
+    app_tools(pid)        the tools the APP's token sees (saved once per product: var/products/<pid>/world_tools.json)
+    samples(pid)          real answers recorded for this client: discovery's looks + the live app's reads
+    envelope(pid)         how this client's world wraps an answer (mockworld.learn_envelope over the samples)
+    examples(pid)         per tool, up to 2 real payloads (unwrapped), for the examiner and for Pi
+    event_kinds()         the delivery kinds this platform has sent so far, each with one real payload
+
+Nothing here names a business. Week 2 copied Halden's world_examples.json to every client's builder: Larkspur's
+Pi was told Halden's answer shape and its apps crashed on Larkspur's.
+"""
+import glob
+import json
+from pathlib import Path
+
+from . import mockworld, store
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _prod(pid):
+    return ROOT / "var" / "products" / pid
+
+
+def app_tools(pid, refresh=False):
+    path = _prod(pid) / "world_tools.json"
+    if path.exists() and not refresh:
+        return json.loads(path.read_text())
+    from .mcp_client import Client
+    p = store.get_product(pid) or {}
+    w = store.unj(p.get("world")) or {}
+    if not (w.get("mcp_url") and w.get("app_token")):
+        raise LookupError(f"{pid}: no saved tool list and no world to ask")
+    tools = Client(w["mcp_url"], w["app_token"], name=f"worldinfo-{pid}").tools()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(tools, indent=2))
+    return tools
+
+
+def save_tools(pid, tools):
+    path = _prod(pid) / "world_tools.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(tools, indent=2))
+
+
+def samples(pid):
+    """[(tool, answer)] of real answers recorded for this client."""
+    out = []
+    for f in sorted(glob.glob(str(ROOT / "conversations" / pid / "*.jsonl"))):
+        for line in open(f):
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if d.get("kind") == "look" and d.get("tool") and isinstance(d.get("out"), dict):
+                out.append((d["tool"], d["out"]))
+    for f in [*glob.glob(str(ROOT / "ledger" / "runs" / f"{pid}-app-trace.jsonl")), *glob.glob(str(_prod(pid) / "samples.jsonl"))]:
+        for line in open(f):
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            for r in d.get("reads") or []:
+                if r.get("tool") and isinstance(r.get("out"), dict):
+                    out.append((r["tool"], r["out"]))
+            if d.get("tool") and isinstance(d.get("answer"), dict):
+                out.append((d["tool"], d["answer"]))
+    extra = _prod(pid) / "world_samples.json"  # e.g. a test world's recorded answers
+    if extra.exists():
+        out += [(s["tool"], s["answer"]) for s in json.loads(extra.read_text())]
+    return out
+
+
+def envelope(pid):
+    """Learned only from answers of the APP's tools: discovery's own tools (view, ask_person) may be wrapped
+    differently (Larkspur: view answers {ok, data:{run, scenario}}, app tools {ok, data:{status, response, tool}})."""
+    try:
+        names = {t["name"] for t in app_tools(pid)}
+    except LookupError:
+        names = None
+    s = samples(pid)
+    own = [(t, a) for t, a in s if names is None or t in names]
+    return mockworld.learn_envelope(own or s)
+
+
+def examples(pid, tool_names=None, per_tool=2, max_chars=1500):
+    env = envelope(pid)
+    ex = {}
+    for tool, ans in samples(pid):
+        if tool_names is not None and tool not in tool_names:
+            continue
+        if not isinstance(ans, dict) or ans.get("ok") is False or ans.get("error"):
+            continue
+        lst = ex.setdefault(tool, [])
+        payload = mockworld.unwrap(env, ans)
+        if len(lst) < per_tool and payload not in lst and len(json.dumps(payload)) <= max_chars:
+            lst.append(payload)
+    return ex
+
+
+def event_kinds():
+    """{kind: one real payload} from every delivery this harness has received (all clients: the platform's events)."""
+    kinds = {}
+    for f in glob.glob(str(ROOT / "ledger" / "runs" / "*-app-trace.jsonl")):
+        for line in open(f):
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if d.get("what") == "in" and d.get("kind") and d["kind"] not in kinds:
+                kinds[d["kind"]] = d.get("payload") or {}
+    for f in glob.glob(str(ROOT / "deliveries" / "*.jsonl")):
+        for line in open(f):
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if d.get("kind") and d["kind"] not in kinds:
+                kinds[d["kind"]] = d.get("payload") or {}
+    return kinds
