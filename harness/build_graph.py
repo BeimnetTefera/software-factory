@@ -1,8 +1,14 @@
 """The build graphs (Day 5 decisions D2 + D3). LangGraph runs the BUILD, never the customer tickets.
 
-    new order:    start -> discover -> mold -> write_checks -> implement -> gate -> release
-    change order: start -> understand_change -> write_checks -> implement -> gate -> release
-                                                    gate fails -> feedback -> implement (at most MAX_ROUNDS)
+    new order:    start -> discover -> mold -+-> write_checks -+-> gate -> release
+                                             +-> implement ----+
+    change order: start -> understand_change -+-> write_checks -+-> gate -> release
+                                              +-> implement ----+
+                  gate fails -> feedback -> implement -> gate (at most MAX_ROUNDS; the checks are not rewritten)
+
+Parallel branches (20 Dec): the examiner (write_checks) and the builder (implement) both read only the mold and
+never see each other's work, so LangGraph runs them in the same step, at the same time. The gate starts once
+both have finished. `steps` has a reducer (operator.add) because both branches add their own line in that step.
 
 A checkpoint is saved after every step, in var/graph.db, one thread per order id. If the harness dies, the next
 start resumes each unfinished order at the step that was running (resume_all), so finished steps are not paid
@@ -19,13 +25,14 @@ Not built yet (stand-ins, marked "stand_in" in the state so nobody mistakes them
 Secrets (app_token, keys) are never put in the state: the checkpoint file is plain data on disk.
 """
 import json
+import operator
 import os
 import sqlite3
 import subprocess
 import threading
 import time
 from pathlib import Path
-from typing import Optional, TypedDict
+from typing import Annotated, Optional, TypedDict
 
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.sqlite import SqliteSaver
@@ -52,10 +59,12 @@ class Build(TypedDict, total=False):
     round: int
     feedback: list
     release: dict
-    steps: list              # [{"step", "round", "seconds", "at"}] in order: the start of the stage ledger (D8)
+    steps: Annotated[list, operator.add]  # [{"step", "round", "seconds", "at"}]: each step adds its own line (D8);
+                                          # a reducer, because write_checks and implement run in the same step
 
 
 KILL = Path("var/KILL")
+_ledger_lock = threading.Lock()  # write_checks and implement append to the same ledger file at the same time
 MAX_MINUTES = float(os.environ.get("BUILD_MAX_MINUTES", "75"))
 
 
@@ -78,10 +87,10 @@ def _step(name, s, t0, **out):
     if pid:
         Path("ledger").mkdir(exist_ok=True)
         detail = {k: v for k, v in out.items() if k not in ("steps",)}
-        with open(Path("ledger") / f"{pid}.jsonl", "a") as f:
+        with _ledger_lock, open(Path("ledger") / f"{pid}.jsonl", "a") as f:
             f.write(json.dumps({"order_id": s.get("order_id"), "version": out.get("version") or s.get("version"), **line,
                                 "result": detail}, default=str) + "\n")
-    return {**out, "steps": (s.get("steps") or []) + [line]}
+    return {**out, "steps": [line]}  # the reducer appends it to the saved list
 
 
 def _order(s):
@@ -362,10 +371,15 @@ def _graph(first):
     g.add_edge("start", first)
     if first == "discover":
         g.add_edge("discover", "mold")
-        g.add_edge("mold", "write_checks")
+        fork = "mold"
     else:
-        g.add_edge(first, "write_checks")
-    g.add_edge("write_checks", "implement")
+        fork = first
+    # Parallelization: examiner and builder both start from the mold, at the same time, blind to each other.
+    g.add_edge(fork, "write_checks")
+    g.add_edge(fork, "implement")
+    # Both finish in the same LangGraph step, so the gate runs once, after both. In later rounds only implement
+    # runs again (feedback -> implement -> gate): the hidden checks stay the same.
+    g.add_edge("write_checks", "gate")
     g.add_edge("implement", "gate")
     g.add_conditional_edges("gate", after_gate, ["release", "feedback"])
     g.add_edge("feedback", "implement")
