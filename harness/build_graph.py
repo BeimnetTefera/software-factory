@@ -222,7 +222,9 @@ def _app_env(pid, ws):
     from . import change, model_proxy
     p = store.get_product(pid)
     w = store.unj(p["world"]) or {}
-    return {"WORLD_URL": w.get("mcp_url", ""), "APP_TOKEN": w.get("app_token", ""), "MOLD_PATH": str(Path(ws) / "mold.json"),
+    from . import worldinfo
+    return {"WORLD_PAYLOAD_PATH": json.dumps(worldinfo.envelope(pid)["path"]),
+            "WORLD_URL": w.get("mcp_url", ""), "APP_TOKEN": w.get("app_token", ""), "MOLD_PATH": str(Path(ws) / "mold.json"),
             "MODEL_PROXY_URL": f"http://127.0.0.1:{model_proxy.PORT}/chat", **change.app_env(pid)}
 
 

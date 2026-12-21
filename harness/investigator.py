@@ -198,10 +198,13 @@ def fix_checks(pid, order_id, verdicts, run_id=""):
     ids = [v["check_id"] for v in verdicts if v["check_id"] in by_id]
     done = 0
     saved.setdefault("replaced", [])
+    rejected = []
     for cid, c in zip(ids, new):
         why = G.validate(c, tools, ex)
         if why:
+            rejected.append({"check_id": cid, "why": why})
             continue
+        c = G.ground(c, G._rules_text(pid)[0])
         saved["replaced"].append({**by_id[cid], "_replaced_at": time.time()})
         c["id"] = cid
         c["_rewritten_after"] = "investigator"
@@ -209,7 +212,7 @@ def fix_checks(pid, order_id, verdicts, run_id=""):
         saved["checks"][idx] = c
         done += 1
     path.write_text(json.dumps(saved, indent=2))
-    return {"rewritten": done, "asked": len(ids)}
+    return {"rewritten": done, "asked": len(ids), "returned": len(new), "rejected": rejected}
 
 
 def set_aside(pid, order_id, ids, reason):

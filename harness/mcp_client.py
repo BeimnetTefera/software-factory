@@ -129,6 +129,23 @@ class Client:
         except (json.JSONDecodeError, TypeError):
             return text
 
+    def data(self, tool, args=None, timeout=60):
+        """The tool's own result, unwrapped from the world's envelope (harness v2). The path is learned per client by
+        the harness and given in $WORLD_PAYLOAD_PATH (e.g. ["data", "response"]). A failure anywhere on the way
+        (ok: false, an error, a status "error"/"unavailable") raises MCPError instead of returning half an answer."""
+        import os
+        out = self.call(tool, args, timeout)
+        path = json.loads(os.environ.get("WORLD_PAYLOAD_PATH") or "[]")
+        node = out
+        for key in path:  # every level ABOVE the payload is the world's wrapper: it must not report a failure
+            if isinstance(node, dict) and (node.get("ok") is False or node.get("error")
+                                           or str(node.get("status", "")).lower() in ("error", "unavailable", "failed")):
+                raise MCPError(f"{tool}: {str(node.get('error') or node.get('status'))[:300]}")
+            if not isinstance(node, dict) or key not in node:
+                raise MCPError(f"{tool}: answer has no {key!r} where the payload should be: {str(out)[:300]}")
+            node = node[key]
+        return node
+
     def _call_with_retry(self, method, params, timeout):
         if not hasattr(self, "server"):
             self.connect()

@@ -122,5 +122,31 @@ fb = " ".join(res["crash"]["feedback"])
 check("builder feedback names the crash", "KeyError" in fb, res["crash"]["feedback"])
 check("builder feedback leaks no seeded value", "2237" not in " ".join(res["twice"]["feedback"]) and "O-2" not in fb, res["twice"]["feedback"])
 
+# grounding: exact values no correct app could know are dropped, and the drop is recorded
+g = {"seed": {"helpdesk_get_ticket": [{"args": {"ticket_id": "T-9"}, "response": {"text": "x"}}]},
+     "events": [{"kind": "ticket.created", "payload": {"ticket_id": "T-9"}}],
+     "expect": {"must_call": [{"tool": "teamchat_request_approval", "args": {"channel": "#refunds", "subject": "T-9",
+                                                                             "amount": 1250, "idempotency_key": "k"}}]}}
+G.ground(g, "R1: refunds wait for approval in #refund-approvals")
+check("ground keeps values from the rules or the check's data", g["expect"]["must_call"][0]["args"] == {"subject": "T-9", "amount": 1250},
+      g["expect"]["must_call"][0]["args"])
+check("ground records each drop", len(g.get("_relaxed") or []) == 2, g.get("_relaxed"))
+
+# Client.data(): unwrapped at the learned path, failures raise
+import os
+from harness import mockworld as M
+from harness.mcp_client import Client, MCPError
+os.environ["WORLD_PAYLOAD_PATH"] = json.dumps(worldinfo.envelope(PID)["path"])
+w = M.MockWorld(tools, worldinfo.envelope(PID))
+w.reset({"orders_get": [{"args": {"order_id": "O1"}, "response": {"order": {"total": 5}}}]})
+cl = Client(w.url, "t")
+check("Client.data returns the payload itself", cl.data("orders_get", {"order_id": "O1"}) == {"order": {"total": 5}})
+try:
+    cl.data("orders_get", {"order_id": "nope"})
+    check("Client.data raises on a failed answer", False)
+except MCPError:
+    check("Client.data raises on a failed answer", True)
+w.close()
+
 print("\nALL PASS" if ok else "\nSOME FAILED")
 raise SystemExit(0 if ok else 1)

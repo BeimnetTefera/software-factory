@@ -164,6 +164,45 @@ def validate(check, tools, examples):
     return why
 
 
+def _strings(obj, out=None):
+    out = set() if out is None else out
+    if isinstance(obj, dict):
+        for v in obj.values():
+            _strings(v, out)
+    elif isinstance(obj, list):
+        for v in obj:
+            _strings(v, out)
+    elif isinstance(obj, str):
+        out.add(obj.strip().lower())
+    return out
+
+
+def ground(check, rules_text):
+    """v2: a check may require an exact value only if a correct app could know it. Larkspur rebuild t2: checks
+    required channel "#refunds", reason "Missing item: chicken tagine" and idempotency key "merge-DUP-2-into-DUP-1",
+    none of them in any rule; the examiner prompt forbade it and the model did it anyway. In code now:
+      - an idempotency-like argument is never required as an exact value
+      - an exact string must appear in the rules or in the check's own seed/events; otherwise it is dropped
+    Numbers are kept (an amount can be computed from the rules and the seed). Every drop is recorded in _relaxed."""
+    rules_low = rules_text.lower()
+    known = _strings({"seed": check.get("seed"), "events": check.get("events")})
+    relaxed = []
+    for key in ("must_call", "must_not_call"):
+        for c in (check.get("expect") or {}).get(key) or []:
+            args = c.get("args") or {}
+            for k in list(args):
+                v = args[k]
+                if mockworld.IDEM.search(k):
+                    relaxed.append(f"{key} {c.get('tool')}.{k}: idempotency key is the app's choice")
+                    del args[k]
+                elif isinstance(v, str) and v.strip() and v.strip().lower() not in known and v.strip().lower() not in rules_low:
+                    relaxed.append(f"{key} {c.get('tool')}.{k}={v!r}: in no rule and not in the check's data")
+                    del args[k]
+    if relaxed:
+        check["_relaxed"] = relaxed
+    return check
+
+
 def _normalise(checks):
     out = []
     for c in checks:
@@ -213,6 +252,8 @@ def write_checks(pid, order_id, run_id="", order=None, lessons=""):
                     kept.append({**c, "_rewritten": True})
         except Exception as err:
             rewrite = {"error": str(err)[:300]}
+    rules_text, _ = _rules_text(pid)
+    kept = [ground(c, rules_text) for c in kept]
     for i, c in enumerate(kept, 1):
         c["id"] = f"C{i}"
     saved = {"order_id": order_id, "model": out.get("model"), "provider": out.get("provider"), "checks": kept,

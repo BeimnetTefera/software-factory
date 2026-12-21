@@ -56,8 +56,10 @@ You are building the **whole app** for this client, in Python 3 (standard librar
 - The SAME request_id can arrive twice: the second time must change nothing in the world and give the same answer.
 
 ## The client's world
-Call it with `app/world_client.py`: `c = Client(os.environ["WORLD_URL"], os.environ["APP_TOKEN"]); c.call(tool, args)`
-returns the tool's JSON result (raises `MCPError` on a refused call). Tool names, descriptions and the exact argument
+Call it with `app/world_client.py`: `c = Client(os.environ["WORLD_URL"], os.environ["APP_TOKEN"])`, then
+**`c.data(tool, args)`**: it returns the tool's OWN result, already unwrapped from the world's envelope (the harness sets
+`WORLD_PAYLOAD_PATH`), and raises `MCPError` when the call is refused or the world reports a failure. Use `c.data` for
+every call; read fields straight from what it returns, shaped exactly like the examples. Tool names, descriptions and the exact argument
 names are in `world_tools.json`. **`world_examples.json` shows REAL answers recorded from THIS client's world (read it
 before writing any code that reads a result):** {envelope}
 A result that says it is unavailable, or an error, is a failure: retry, and never act on data you could not read.
@@ -199,6 +201,8 @@ def prepare(pid, order, world_tools, feedback=None, lessons=""):
         p.write_text(text)
         os.chmod(p, 0o664)
     client = ws / "app" / "world_client.py"
+    if client.exists() and not os.access(client, os.W_OK) or (client.exists() and client.stat().st_uid != os.getuid()):
+        _as_builder(f"rm -f {client}", 30)  # v2: Pi may have rewritten it (owned by builder): round 4 crashed copying over it
     shutil.copyfile(ROOT / "harness" / "mcp_client.py", client)
     os.chmod(client, 0o664)
     if not (ws / ".git").exists():

@@ -25,6 +25,9 @@ class GitHubError(RuntimeError):
     pass
 
 
+OFFLINE = lambda: os.environ.get("GITHUB_OFFLINE") == "1"  # v2: offline rebuild tests make no repos or issues
+
+
 def _creds():
     from . import env
     env.load()
@@ -49,6 +52,8 @@ def _call(method, path, body=None):
 
 
 def ensure_repo(name, description="", private=False):
+    if OFFLINE():
+        return {"html_url": None, "offline": True}
     """The bot's repo `name`, created if missing. Returns the repo JSON (html_url, clone_url, ...)."""
     _, owner = _creds()
     st, repo = _call("GET", f"/repos/{owner}/{name}")
@@ -62,6 +67,8 @@ def ensure_repo(name, description="", private=False):
 
 
 def ensure_issue(repo, title, body=""):
+    if OFFLINE():
+        return None
     """An open issue with this title (reused if it exists). Returns its number."""
     _, owner = _creds()
     st, found = _call("GET", f"/repos/{owner}/{repo}/issues?state=all&per_page=100")
@@ -92,6 +99,8 @@ def repo_url(repo):
 
 
 def push(workdir, repo, branch="main"):
+    if OFFLINE():
+        return None
     """Push the local git repo in `workdir` to the bot's repo. Never forces: if GitHub has commits we don't, it
     fails loudly instead of overwriting them. Returns the pushed commit sha."""
     out = _git_auth(workdir, "push", repo_url(repo), f"HEAD:refs/heads/{branch}")
