@@ -73,5 +73,31 @@ to_lk = [l["text"] for l in L.load_for("builder", "lk/o2", "Larkspur")]
 check("a client lesson stays with its client", not any("Office" in t for t in to_halden) and any("Office" in t for t in to_lk), to_halden)
 check("a general lesson reaches every client", any("timezone" in t for t in to_halden), to_halden)
 
+# free tier: the investigator splits a big round into batches under its budget, and keeps every batch's verdicts
+import os as _os
+from harness import llm as _llm
+sizes, _real_chat = [], _llm.chat
+
+
+def _fake_chat(role, msgs, **kw):
+    sizes.append(len(msgs[1]["content"]))
+    ids = __import__("re").findall(r'"id": "(C\d+)"', msgs[1]["content"])
+    return {"data": {"verdicts": [{"check_id": i, "blame": "builder", "confidence": 0.9, "evidence": "e"} for i in ids]}, "model": "fake"}
+
+
+_llm.chat = _fake_chat
+tmp = Path(tempfile.mkdtemp())
+big = {"results": [{"check": {"id": f"C{i}", "rule_id": "R1", "seed": {}, "events": [], "expect": {}},
+                    "calls": [], "answers": [], "app_log_tail": "x" * 3000} for i in range(8)],
+       "judged": {"results": [{"id": f"C{i}", "ok": False, "problems": [{"kind": "missing_call"}]} for i in range(8)]}}
+(tmp / "rec.json").write_text(json.dumps(big))
+_os.environ["INVESTIGATE_MAX_CHARS"] = "12000"
+I.ROOT = tmp
+I.G._rules_text = lambda pid: ("R1: do x", {"rules": [{"id": "R1", "rule": "do x"}]})
+res_b = I.investigate("p", str(tmp), "rec.json")
+check("a big round goes in several batches, each under the budget", res_b["batches"] > 1 and max(sizes) <= 12000 + 200, (res_b["batches"], sizes))
+check("every failed check still gets a verdict", sorted(v["check_id"] for v in res_b["verdicts"]) == sorted(f"C{i}" for i in range(8)), [v["check_id"] for v in res_b["verdicts"]])
+_llm.chat = _real_chat
+
 print("\nALL PASS" if ok else "\nSOME FAILED")
 raise SystemExit(0 if ok else 1)

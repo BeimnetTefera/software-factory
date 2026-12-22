@@ -82,7 +82,9 @@ TICKET = lambda tid, oid, text: {"ticket_id": tid, "text": text, "replies": 0, "
                                  "ticket": {"kind": "other", "text": "", "status": "open", "customer": "cust-1", "order_id": oid}}
 CHECKS = {"order_id": "test", "checks": [
     {"id": "C1", "rule_id": "R1", "why": "a plain question gets one reply, no money", "now": "2026-03-09T08:00:00Z",
-     "seed": {"helpdesk_get_ticket": [{"args": {"ticket_id": "T-1"}, "response": TICKET("T-1", "O-1", "Where is my box?")}]},
+     "seed": {"helpdesk_get_ticket": [{"args": {"ticket_id": "T-1"}, "response": TICKET("T-1", "O-1", "Where is my box?")}],
+              "orders_get": [{"args": {"order_id": "O-1"}, "response": {"order": {"tz": "Europe/Dublin", "total": 1800, "customer": "cust-1",
+                                                                               "gift_card": False, "final_sale": False, "delivered_at": "2026-03-08T10:00"}}}]},
      "events": [{"kind": "ticket.created", "payload": {"ticket_id": "T-1", "order_id": "O-1"}}],
      "expect": {"must_call": [{"tool": "helpdesk_reply", "args": {"ticket_id": "T-1"}}], "must_not_call": [{"tool": "payments_refund"}]}},
     {"id": "C2", "rule_id": "R2", "why": "a refund request is refunded once, the order total", "now": "2026-03-09T08:00:00Z",
@@ -101,7 +103,8 @@ for c in CHECKS["checks"]:
     check(f"hand-written {c['id']} fits the world", not G.validate(c, tools, ex), G.validate(c, tools, ex))
 bad = {**CHECKS["checks"][0], "seed": {"helpdesk_get_ticket": [{"args": {"ticket": "T-1"}, "response": {"customer_name": "x"}}]}}
 why = G.validate(bad, tools, ex)
-check("a check with a wrong argument name and an invented field is rejected", len(why) == 2, why)
+check("a check with a wrong argument name and an invented field is rejected",
+      any("['ticket']" in w for w in why) and any("customer_name" in w for w in why), why)
 
 res = {}
 for mode in ("good", "twice", "crash"):
@@ -138,6 +141,14 @@ lazy = G.judge([fake(dict(must_not, id=f"N{i}"), [reply]) for i in range(8)] + [
 check("8/11 overall but 0/3 where it must act: fails", not lazy["passed"] and lazy["acting_right"] == "0/3", lazy)
 busy = G.judge([fake(dict(must_not, id=f"N{i}"), [reply]) for i in range(2)] + [fake(dict(must_do, id=f"D{i}"), [reply]) for i in range(3)])
 check("an app that does the work passes", busy["passed"] and busy["acting_right"] == "3/3", busy)
+
+# the record an event points at must be seeded (Larkspur t8: seed {} while the event named ticket T3 -> 0/14)
+unseeded = {"id": "U", "rule_id": "R1", "seed": {}, "events": [{"kind": "ticket.created", "payload": {"ticket_id": "T3"}}],
+            "expect": {"must_call": [{"tool": "helpdesk_reply", "args": {"ticket_id": "T3"}}]}}
+why_u = G.validate(unseeded, tools, ex)
+check("a check whose event names an unseeded ticket is rejected", any("ticket_id=T3" in w for w in why_u), why_u)
+seeded = {**unseeded, "seed": {"helpdesk_get_ticket": [{"args": {"ticket_id": "T3"}, "response": ex["helpdesk_get_ticket"][0]}]}}
+check("seeding it fixes that", not any("ticket_id=T3" in w for w in G.validate(seeded, tools, ex)), G.validate(seeded, tools, ex))
 
 # the builder's brief names each nested field's read path, from real answers (Larkspur t7: read at the wrong level)
 fp = worldinfo.field_paths({"helpdesk_get_ticket": [{"ticket": {"order_id": "X"}, "replies": [{"by": "a"}]}]})

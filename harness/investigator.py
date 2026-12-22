@@ -21,6 +21,7 @@ Guard against excusing the builder: a check can be set aside (mold/world) only w
 a third of the checks per order. Everything else must be fixed and run again. Every verdict is a lesson candidate.
 """
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -39,7 +40,9 @@ wrong, from the evidence only:
 - "check": the check is wrong: it expects something the rule does not say, its expected values don't follow from the
   rule and the seeded data, or its seeded situation is impossible or missing data the app needs.
 - "mold": the rule itself is unclear, incomplete or contradicts another rule, so a correct app could go either way.
-- "world": the stand-in world answered in a way a real world would not (e.g. refused a valid call).
+- "world": the stand-in world answered in a way a real world would not (e.g. refused a valid call). NOT for a lookup
+  that found nothing because the check never put that record in its "seed": that is "check" (the check must seed
+  every record its events point at).
 Look at the app's calls, answers, log and code before blaming the check: a crash or a wrong argument is the builder's.
 
 Reply with JSON {{"verdicts": [{{
@@ -96,11 +99,38 @@ def investigate(pid, app_dir, record_path, run_id="", max_checks=8):
                       "app_answers": [a.get("answer") for a in r.get("answers") or []],
                       "app_log_tail": (r.get("app_log_tail") or "")[-1500:]})
     rules, _ = G._rules_text(pid)
-    msg = (llm.data_block("rules", rules) + "\n\n" + llm.data_block("app_code", _code(app_dir)) + "\n\n" +
-           "FAILED CHECKS with the evidence:\n" + json.dumps(cases, indent=1, default=str)[:60000])
-    out = llm.chat("I", [{"role": "system", "content": ASK}, {"role": "user", "content": msg}], json_mode=True,
-                   required=("verdicts",), purpose="investigator", run_id=run_id, max_tokens=8000, deadline_s=300,
-                   reasoning="medium")
+    # v2 free tier: Groq's free models refuse a request over ~8,000 tokens (HTTP 413; Larkspur t8 failed every round).
+    # The app's code and the cases are cut to a budget, and the failed checks go in batches that fit it.
+    budget = int(os.environ.get("INVESTIGATE_MAX_CHARS", "20000"))
+    head = llm.data_block("rules", rules[:6000]) + "\n\n" + llm.data_block("app_code", _code(app_dir, limit=8000)) + "\n\n"
+    room = max(budget - len(head), 3000)
+    batches, cur = [], []
+    for case in cases:
+        text = json.dumps(case, default=str)
+        if len(text) > room:  # one case alone is too big: keep its essentials
+            case = {**case, "app_calls": case["app_calls"][:6], "app_log_tail": case["app_log_tail"][-500:],
+                    "app_answers": case["app_answers"][:2]}
+        if cur and len(json.dumps(cur + [case], default=str)) > room:
+            batches.append(cur)
+            cur = []
+        cur.append(case)
+    if cur:
+        batches.append(cur)
+    verdicts_all, models, errors = [], set(), []
+    for batch in batches:
+        msg = head + "FAILED CHECKS with the evidence:\n" + json.dumps(batch, default=str)[:room]
+        try:
+            out = llm.chat("I", [{"role": "system", "content": ASK}, {"role": "user", "content": msg}], json_mode=True,
+                           required=("verdicts",), purpose="investigator", run_id=run_id, max_tokens=3000,
+                           deadline_s=300, reasoning="low")
+        except Exception as err:  # one batch failing must not lose the others' verdicts
+            errors.append(str(err)[:200])
+            continue
+        models.add(out.get("model"))
+        verdicts_all += [v for v in out["data"].get("verdicts") or [] if isinstance(v, dict) and v.get("check_id")]
+    if not verdicts_all:
+        raise RuntimeError(f"investigator: no batch answered ({'; '.join(errors)[:300]})")
+    out = {"data": {"verdicts": verdicts_all}, "model": ",".join(sorted(m for m in models if m))}
     verdicts = [v for v in out["data"].get("verdicts") or [] if isinstance(v, dict) and v.get("check_id")]
     by_id = {r["check"]["id"]: r["check"] for r in failed}
     for v in verdicts:
@@ -112,7 +142,8 @@ def investigate(pid, app_dir, record_path, run_id="", max_checks=8):
         c = by_id.get(v["check_id"])
         if c and v.get("builder_note"):
             v["builder_note"] = scrub(v["builder_note"], c)
-    result = {"verdicts": verdicts, "model": out.get("model"), "at": time.time(), "record": record_path}
+    result = {"verdicts": verdicts, "model": out.get("model"), "at": time.time(), "record": record_path,
+              "batches": len(batches), "batch_errors": errors}
     Path(ROOT / record_path).with_suffix(".verdicts.json").write_text(json.dumps(result, indent=1))
     return result
 

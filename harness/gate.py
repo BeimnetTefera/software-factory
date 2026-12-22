@@ -150,6 +150,26 @@ def validate(check, tools, examples):
             if known and isinstance(resp, dict) and set(resp) - known:
                 why.append(f"seed response for {tool} has field(s) {sorted(set(resp) - known)} that real answers never have "
                            f"(real fields: {sorted(known)})")
+    # v2: the record an event points at must exist in the check's world. Larkspur t8: every check's seed was {} while
+    # its event named ticket T3; the app looked T3 up, got not_found, and no app could have passed (0/14, 4 rounds).
+    required = lambda name: set((by[name].get("inputSchema") or {}).get("required") or [])
+    for e in check.get("events") or []:
+        payload = e.get("payload") if isinstance(e, dict) and isinstance(e.get("payload"), dict) else {}
+        for k, v in payload.items():
+            if not isinstance(v, (str, int)) or isinstance(v, bool):
+                continue
+            lookups = [n for n in by if not mockworld.is_write(n) and required(n) == {k}]
+            if not lookups:
+                continue
+
+            def has(name):
+                entries = seed.get(name) or []
+                entries = entries if isinstance(entries, list) else [entries]
+                return any(isinstance(en, dict) and str((en.get("args") or {}).get(k)) == str(v) for en in entries)
+            if not any(has(n) for n in lookups):  # at least one way to look the record up must find it
+                why.append(f"the event names {k}={v} but the seed answers no lookup for it ({', '.join(lookups)}): a "
+                           f"correct app looks it up and finds nothing (seed one of them with args {{\"{k}\": \"{v}\"}} "
+                           f"and a response shaped like the real ones)")
     exp = check.get("expect") or {}
     if not (exp.get("must_call") or exp.get("must_not_call") or exp.get("no_writes")):
         why.append("expect names nothing to check")
