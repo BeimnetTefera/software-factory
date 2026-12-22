@@ -45,12 +45,13 @@ _lock = _Lock()
 
 
 def _load():
-    return json.loads(PATH.read_text()) if PATH.exists() else {"lessons": []}
+    from .worldinfo import read_json
+    return read_json(PATH) if PATH.exists() else {"lessons": []}
 
 
 def _save(db):
-    PATH.parent.mkdir(parents=True, exist_ok=True)
-    PATH.write_text(json.dumps(db, indent=1))
+    from .worldinfo import write_atomic
+    write_atomic(PATH, json.dumps(db, indent=1))
 
 
 def _words(text):

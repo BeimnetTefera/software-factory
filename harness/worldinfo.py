@@ -18,6 +18,33 @@ from . import mockworld, store
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def write_atomic(path, text):
+    """Readers see the old file or the new one, never half of it. Larkspur rebuild t4: the builder rewrote
+    world_tools.json while the examiner (running in parallel) read it, got an empty file and wrote no checks."""
+    import os
+    import tempfile
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    os.chmod(tmp, 0o664)
+    os.replace(tmp, path)
+
+
+def read_json(path, tries=20):
+    """Read a JSON file another step may be replacing. On the Windows drive (/mnt/c) a rename is not atomic: for a
+    moment the file is missing (sim/test_atomic.py). Retry briefly instead of failing the step."""
+    import time
+    for i in range(tries):
+        try:
+            return json.loads(Path(path).read_text())
+        except (FileNotFoundError, ValueError):
+            if i == tries - 1:
+                raise
+            time.sleep(0.05)
+
+
 def _prod(pid):
     return ROOT / "var" / "products" / pid
 
@@ -25,22 +52,25 @@ def _prod(pid):
 def app_tools(pid, refresh=False):
     path = _prod(pid) / "world_tools.json"
     if path.exists() and not refresh:
-        return json.loads(path.read_text())
+        return read_json(path)
     from .mcp_client import Client
     p = store.get_product(pid) or {}
     w = store.unj(p.get("world")) or {}
     if not (w.get("mcp_url") and w.get("app_token")):
         raise LookupError(f"{pid}: no saved tool list and no world to ask")
-    tools = Client(w["mcp_url"], w["app_token"], name=f"worldinfo-{pid}").tools()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(tools, indent=2))
+    try:
+        tools = Client(w["mcp_url"], w["app_token"], name=f"worldinfo-{pid}").tools()
+    except Exception as err:  # the world is gone or down: same answer as "nothing saved"
+        raise LookupError(f"{pid}: no saved tool list and the world did not answer ({str(err)[:200]})")
+    write_atomic(path, json.dumps(tools, indent=2))
     return tools
 
 
 def save_tools(pid, tools):
     path = _prod(pid) / "world_tools.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(tools, indent=2))
+    if path.exists() and read_json(path) == tools:
+        return  # unchanged: don't rewrite a file another step may be reading
+    write_atomic(path, json.dumps(tools, indent=2))
 
 
 def samples(pid):

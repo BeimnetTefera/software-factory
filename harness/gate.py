@@ -82,13 +82,13 @@ Rejected:
 # ------------------------------------------------------------------ what the examiner sees
 def _rules_text(pid):
     prod = ROOT / "var" / "products" / pid
-    mold = json.loads((prod / "mold.json").read_text()) if (prod / "mold.json").exists() else {"rules": []}
+    mold = worldinfo.read_json(prod / "mold.json") if (prod / "mold.json").exists() else {"rules": []}
     rules = "\n".join(f"{r.get('id')}: {r.get('rule')}" for r in mold.get("rules", []))
     params = mold.get("params") or {}
     if params:
         rules += "\nNumbers the rules use: " + json.dumps(params)
     if (prod / "changes.json").exists():
-        for c in json.loads((prod / "changes.json").read_text()):
+        for c in worldinfo.read_json(prod / "changes.json"):
             rules += "\n" + "\n".join(f"CHANGE ({c.get('order_id')}): {r.get('rule')}" for r in c.get("rules", []))
     return rules or "(no rules found)", mold
 
@@ -221,7 +221,7 @@ def write_checks(pid, order_id, run_id="", order=None, lessons=""):
     d = CHECKS / pid
     path = d / f"{order_id}.json"
     if path.exists():
-        return json.loads(path.read_text())
+        return worldinfo.read_json(path)
     order = order or store.get_order(order_id) or {}
     tools, ex, _kinds, mold, text = examiner_input(pid, order)
     msgs = [{"role": "system", "content": WRITE.format(lessons=("\nLessons from earlier rounds:\n" + lessons) if lessons else "")},
@@ -260,7 +260,7 @@ def write_checks(pid, order_id, run_id="", order=None, lessons=""):
              "rejected": rejected, "rewrite": rewrite, "made_at": time.time(), "format": "v2"}
     d.mkdir(parents=True, exist_ok=True)
     os.chmod(d.parent, 0o700)
-    path.write_text(json.dumps(saved, indent=2))
+    worldinfo.write_atomic(path, json.dumps(saved, indent=2))
     return saved
 
 

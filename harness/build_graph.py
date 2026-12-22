@@ -38,7 +38,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 
-from . import deploy, store
+from . import deploy, store, worldinfo
 
 DB = Path("var/graph.db")
 MAX_ROUNDS = int(os.environ.get("BUILD_MAX_ROUNDS", "3"))  # Day 6: 2 on the paid key (one shift of 6 Pi rounds cost ~$1)
@@ -202,8 +202,15 @@ def write_checks(s):
     try:
         from . import lessons as L
         les = L.load_for("examiner", f"{s['product_id']}/{s['order_id']}")
-        saved = G.write_checks(s["product_id"], s["order_id"], _order(s).get("run_id", ""), order=_order(s),
-                               lessons=L.as_text(les))
+        for attempt in range(3):  # v2: one failed model reply must not end the order with zero checks (rebuild t4)
+            try:
+                saved = G.write_checks(s["product_id"], s["order_id"], _order(s).get("run_id", ""), order=_order(s),
+                                       lessons=L.as_text(les))
+                break
+            except Exception:
+                if attempt == 2:
+                    raise
+                time.sleep(5 * (attempt + 1))
         return _step("write_checks", s, t0, checks={"count": len(saved["checks"]), "model": saved.get("model"),
                                                     "rejected": len(saved.get("rejected") or []), "rewrite": saved.get("rewrite"),
                                                     "lessons": [l["id"] for l in les],
@@ -301,10 +308,10 @@ def gate(s):
     saved_path = G.CHECKS / s["product_id"] / f"{s['order_id']}.json"
     if imp.get("smoke"):
         res = {"passed": False, "results": [], "feedback": [f"the code does not run: {imp['smoke']}"]}
-    elif not saved_path.exists() or not json.loads(saved_path.read_text()).get("checks"):
+    elif not saved_path.exists() or not worldinfo.read_json(saved_path).get("checks"):
         res = {"passed": False, "results": [], "feedback": [], "note": "the examiner wrote no usable checks: nothing can be released"}
     else:
-        res = G.run_checks(s["product_id"], imp["app_dir"], json.loads(saved_path.read_text()),
+        res = G.run_checks(s["product_id"], imp["app_dir"], worldinfo.read_json(saved_path),
                            _app_env(s["product_id"], imp["app_dir"]), round_no=s.get("round", 0), order_id=s["order_id"])
     res["round"] = s.get("round", 0)
     return _step("gate", s, t0, gate=res)

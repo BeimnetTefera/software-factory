@@ -211,7 +211,7 @@ def fix_checks(pid, order_id, verdicts, run_id=""):
         idx = next(i for i, x in enumerate(saved["checks"]) if x["id"] == cid)
         saved["checks"][idx] = c
         done += 1
-    path.write_text(json.dumps(saved, indent=2))
+    worldinfo.write_atomic(path, json.dumps(saved, indent=2))
     return {"rewritten": done, "asked": len(ids), "returned": len(new), "rejected": rejected}
 
 
@@ -223,7 +223,7 @@ def set_aside(pid, order_id, ids, reason):
     aside = [c for c in saved["checks"] if c["id"] in ids]
     saved["checks"] = keep
     saved.setdefault("set_aside", []).extend({**c, "_reason": reason} for c in aside)
-    path.write_text(json.dumps(saved, indent=2))
+    worldinfo.write_atomic(path, json.dumps(saved, indent=2))
     return len(aside)
 
 
@@ -263,7 +263,7 @@ def ask_about_rules(pid, order, verdicts, run_id=""):
                      "source": "answered", "checked": "updated after the investigator's question"})
         changed.append(rule["id"])
     if changed:
-        mold_path.write_text(json.dumps(mold, indent=2))
+        worldinfo.write_atomic(mold_path, json.dumps(mold, indent=2))
     return {"asked": len(changed), "rules_changed": changed}
 
 
