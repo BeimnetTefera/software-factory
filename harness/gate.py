@@ -34,6 +34,21 @@ from . import llm, mockworld, worldinfo
 
 CHECKS = Path.home() / ".harness" / "checks"
 PASS_SHARE = float(os.environ.get("GATE_PASS_SHARE", "0.7"))
+REWRITE_BUDGET = int(os.environ.get("REWRITE_MAX_CHARS", "6000"))  # rejected checks per request (free-tier size)
+
+
+def batch_texts(items, budget):
+    """Group text items so each group's total length stays under budget (an item longer than it goes alone)."""
+    out, cur, size = [], [], 0
+    for it in items:
+        if cur and size + len(it) > budget:
+            out.append(cur)
+            cur, size = [], 0
+        cur.append(it)
+        size += len(it)
+    if cur:
+        out.append(cur)
+    return out
 ROOT = Path(__file__).resolve().parent.parent
 
 WRITE = """You are the EXAMINER. Another team is writing an app for a client; you never see their code. You write
@@ -255,23 +270,28 @@ def write_checks(pid, order_id, run_id="", order=None, lessons=""):
         (rejected if why else kept).append({**c, "_why": why} if why else c)
     rewrite = None
     if rejected:
-        rej = "\n".join(f"- {json.dumps({k: v for k, v in c.items() if k != '_why'})[:1500]}\n  reasons: {'; '.join(c['_why'])}"
-                        for c in rejected)
-        try:
-            r2 = llm.chat("C", msgs + [{"role": "assistant", "content": out.get("text") or json.dumps(out["data"])[:20000]},
-                                       {"role": "user", "content": REWRITE.format(rejected=rej)}],
-                          json_mode=True, required=("checks",), purpose="examiner.rewrite_checks", run_id=run_id,
-                          max_tokens=8000, deadline_s=240, reasoning="medium")
+        # v2 free tier: a fresh, small request per batch. Larkspur t9: resending the whole conversation (29,700 chars)
+        # was over Groq's free 8,000-token request limit on every key, and 6 of 9 checks were lost.
+        rewrite = {"asked": len(rejected), "returned": 0, "still_rejected": [], "batches": 0, "errors": []}
+        items = [f"- {json.dumps({k: v for k, v in c.items() if k != '_why'})[:1500]}\n  reasons: {'; '.join(c['_why'])[:600]}"
+                 for c in rejected]
+        for batch in batch_texts(items, REWRITE_BUDGET):
+            rewrite["batches"] += 1
+            try:
+                r2 = llm.chat("C", msgs + [{"role": "user", "content": REWRITE.format(rejected="\n".join(batch))}],
+                              json_mode=True, required=("checks",), purpose="examiner.rewrite_checks", run_id=run_id,
+                              max_tokens=4000, deadline_s=240, reasoning="low")
+            except Exception as err:
+                rewrite["errors"].append(str(err)[:200])
+                continue
             again = _normalise(r2["data"].get("checks") or [])
-            rewrite = {"asked": len(rejected), "returned": len(again), "still_rejected": []}
+            rewrite["returned"] += len(again)
             for c in again:
                 why = validate(c, tools, ex)
                 if why:
                     rewrite["still_rejected"].append({**c, "_why": why})
                 else:
                     kept.append({**c, "_rewritten": True})
-        except Exception as err:
-            rewrite = {"error": str(err)[:300]}
     rules_text, _ = _rules_text(pid)
     kept = [ground(c, rules_text) for c in kept]
     for i, c in enumerate(kept, 1):

@@ -150,6 +150,26 @@ check("a check whose event names an unseeded ticket is rejected", any("ticket_id
 seeded = {**unseeded, "seed": {"helpdesk_get_ticket": [{"args": {"ticket_id": "T3"}, "response": ex["helpdesk_get_ticket"][0]}]}}
 check("seeding it fixes that", not any("ticket_id=T3" in w for w in G.validate(seeded, tools, ex)), G.validate(seeded, tools, ex))
 
+# rejected checks are rewritten in small fresh batches (Larkspur t9: one 29,700-char request, over the free limit)
+from harness import llm as _llm
+_sizes, _real = [], _llm.chat
+_bad = [{**CHECKS["checks"][0], "id": f"B{i}", "seed": {}, "why": "x" * 800} for i in range(6)]
+
+
+def _fake(role, msgs, **kw):
+    _sizes.append(sum(len(m["content"]) for m in msgs))
+    if kw.get("purpose") == "examiner.write_checks":
+        return {"data": {"checks": _bad}, "model": "fake", "text": "{}"}
+    return {"data": {"checks": []}, "model": "fake"}
+
+
+_llm.chat = _fake
+(G.CHECKS / PID / "selftest-batch.json").unlink(missing_ok=True)  # reused if present: start clean
+_saved = G.write_checks(PID, "selftest-batch", order={"client_name": "t"})
+_llm.chat = _real
+check("6 rejected checks are rewritten in more than one request", _saved["rewrite"]["batches"] > 1, _saved["rewrite"])
+check("no rewrite request carries the first answer back", max(_sizes[1:]) < _sizes[0] + G.REWRITE_BUDGET + 3000, _sizes)
+
 # the builder's brief names each nested field's read path, from real answers (Larkspur t7: read at the wrong level)
 fp = worldinfo.field_paths({"helpdesk_get_ticket": [{"ticket": {"order_id": "X"}, "replies": [{"by": "a"}]}]})
 check("read paths follow the nesting", 'r["ticket"]["order_id"]' in fp["helpdesk_get_ticket"]

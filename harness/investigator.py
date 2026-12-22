@@ -217,36 +217,44 @@ def fix_checks(pid, order_id, verdicts, run_id=""):
     path = G.CHECKS / pid / f"{order_id}.json"
     saved = json.loads(path.read_text())
     by_id = {c["id"]: c for c in saved["checks"]}
-    items = "\n".join(f"- {json.dumps(by_id[v['check_id']])[:2000]}\n  investigator: {v.get('evidence')} FIX: {v.get('fix')}"
-                      for v in verdicts if v["check_id"] in by_id)
-    if not items:
+    wanted = [v for v in verdicts if v["check_id"] in by_id]
+    if not wanted:
         return {"rewritten": 0}
     tools = worldinfo.app_tools(pid)
     ex = worldinfo.examples(pid, {t["name"] for t in tools})
     _, _, _, _, text = G.examiner_input(pid, {})
-    out = llm.chat("C", [{"role": "system", "content": G.WRITE.format(lessons="")}, {"role": "user", "content": text},
-                         {"role": "user", "content": REWRITE_ONE.format(items=items)}],
-                   json_mode=True, required=("checks",), purpose="examiner.fix_checks", run_id=run_id,
-                   max_tokens=8000, deadline_s=240, reasoning="medium")
-    new = G._normalise(out["data"].get("checks") or [])
-    ids = [v["check_id"] for v in verdicts if v["check_id"] in by_id]
-    done = 0
+    rules_text = G._rules_text(pid)[0]
+    # v2 free tier: small batches (Groq's free request limit is 8,000 tokens), pairing kept per batch
+    texts = {v["check_id"]: f"- {json.dumps(by_id[v['check_id']])[:2000]}\n  investigator: {str(v.get('evidence'))[:500]} "
+                            f"FIX: {str(v.get('fix'))[:400]}" for v in wanted}
+    done, returned, rejected, errors = 0, 0, [], []
     saved.setdefault("replaced", [])
-    rejected = []
-    for cid, c in zip(ids, new):
-        why = G.validate(c, tools, ex)
-        if why:
-            rejected.append({"check_id": cid, "why": why})
+    for batch in G.batch_texts([texts[v["check_id"]] for v in wanted], G.REWRITE_BUDGET):
+        ids = [cid for cid, t in texts.items() if t in batch]
+        try:
+            out = llm.chat("C", [{"role": "system", "content": G.WRITE.format(lessons="")}, {"role": "user", "content": text},
+                                 {"role": "user", "content": REWRITE_ONE.format(items="\n".join(batch))}],
+                           json_mode=True, required=("checks",), purpose="examiner.fix_checks", run_id=run_id,
+                           max_tokens=4000, deadline_s=240, reasoning="low")
+        except Exception as err:
+            errors.append(str(err)[:200])
             continue
-        c = G.ground(c, G._rules_text(pid)[0])
-        saved["replaced"].append({**by_id[cid], "_replaced_at": time.time()})
-        c["id"] = cid
-        c["_rewritten_after"] = "investigator"
-        idx = next(i for i, x in enumerate(saved["checks"]) if x["id"] == cid)
-        saved["checks"][idx] = c
-        done += 1
+        new = G._normalise(out["data"].get("checks") or [])
+        returned += len(new)
+        for cid, c in zip(ids, new):
+            why = G.validate(c, tools, ex)
+            if why:
+                rejected.append({"check_id": cid, "why": why})
+                continue
+            c = G.ground(c, rules_text)
+            saved["replaced"].append({**by_id[cid], "_replaced_at": time.time()})
+            c["id"] = cid
+            c["_rewritten_after"] = "investigator"
+            idx = next(i for i, x in enumerate(saved["checks"]) if x["id"] == cid)
+            saved["checks"][idx] = c
+            done += 1
     worldinfo.write_atomic(path, json.dumps(saved, indent=2))
-    return {"rewritten": done, "asked": len(ids), "returned": len(new), "rejected": rejected}
+    return {"rewritten": done, "asked": len(wanted), "returned": returned, "rejected": rejected, "errors": errors}
 
 
 def set_aside(pid, order_id, ids, reason):

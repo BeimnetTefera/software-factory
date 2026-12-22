@@ -46,6 +46,7 @@ MAX_ROUNDS = int(os.environ.get("BUILD_MAX_ROUNDS", "3"))  # Day 6: 2 on the pai
 # Pi's own code and the investigator's diagnosis; never the hidden checks). If those fail too, the order FAILS:
 # nothing unchecked is released (Week 2 released the hand-written app ungated and recorded "passed").
 ESCALATE_ROUNDS = int(os.environ.get("BUILD_ESCALATE_ROUNDS", "2"))
+GATE_MIN_CHECKS = int(os.environ.get("GATE_MIN_CHECKS", "5"))
 ESCALATE_MODEL = os.environ.get("PI_ESCALATE_MODEL") or (
     # FREE_ONLY=1: the free key's strongest model (gemini-3-flash, 20 requests/day) instead of paid Gemini Pro
     "google/gemini-3-flash-preview" if os.environ.get("FREE_ONLY") == "1" else "openrouter/google/gemini-3.1-pro-preview")
@@ -325,6 +326,12 @@ def gate(s):
     else:
         res = G.run_checks(s["product_id"], imp["app_dir"], worldinfo.read_json(saved_path),
                            _app_env(s["product_id"], imp["app_dir"]), round_no=s.get("round", 0), order_id=s["order_id"])
+        # v2: too few checks prove too little (Larkspur t9 was judged on 3 after 6 were lost). The app is still judged,
+        # so the builder gets feedback, but a pass on thin evidence is not a release.
+        n = len(res.get("results") or [])
+        if res.get("passed") and n < GATE_MIN_CHECKS:
+            res["passed"] = False
+            res["note"] = f"passed {res.get('right')} but only {n} checks (minimum {GATE_MIN_CHECKS}): not enough to release"
     res["round"] = s.get("round", 0)
     return _step("gate", s, t0, gate=res)
 
