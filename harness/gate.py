@@ -333,7 +333,7 @@ def _wait(url, secs):
 def run_one(check, app_dir, world, app_env, pid):
     """One check: fresh world state, fresh app, every event delivered twice. Returns the raw record."""
     from . import model_proxy
-    world.reset(check.get("seed") or {})
+    world.reset({**(world.defaults if hasattr(world, "defaults") else {}), **(check.get("seed") or {})})
     tmp = Path(tempfile.mkdtemp(prefix="gate-"))
     port = _free_port()
     env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TZ") if k in os.environ}
@@ -370,11 +370,25 @@ def run_one(check, app_dir, world, app_env, pid):
     return rec
 
 
+def default_seed(pid, tools):
+    """Lookups that take no required argument (a kitchen's cutoffs, the policy list) always answer in the real world.
+    Larkspur t10: every check left kitchen_get_cutoffs unseeded, so the stand-in said not_found where the client's
+    world never would. They answer with the client's real example unless the check seeds its own."""
+    ex = worldinfo.examples(pid, {t["name"] for t in tools})
+    out = {}
+    for t in tools:
+        req = (t.get("inputSchema") or {}).get("required") or []
+        if not req and not mockworld.is_write(t["name"]) and ex.get(t["name"]):
+            out[t["name"]] = [{"args": {}, "response": ex[t["name"]][0]}]
+    return out
+
+
 def run_checks(pid, app_dir, saved, app_env, round_no=0, order_id=""):
     """Every check alone against the client's own stand-in world. Returns the judged round (with the full record
     saved next to the product)."""
     tools = worldinfo.app_tools(pid)
     world = mockworld.MockWorld(tools, worldinfo.envelope(pid))
+    world.defaults = default_seed(pid, tools)
     results = []
     try:
         for c in saved["checks"]:
@@ -495,6 +509,11 @@ def feedback_lines(out, results):
             ans = a.get("answer") or {}
             if ans.get("status") not in ("handled", "deferred"):
                 msg = f"a delivery did not finish; your app answered: {SCRUB.sub('<id>', str(ans.get('summary') or ans))[:240]}"
+                errs[msg] = errs.get(msg, 0) + 1
+            elif re.search(r"error|exception|traceback|failed", str(ans.get("summary") or ""), re.I):
+                # v2 (Larkspur t10): "handled" with "Unexpected error: 'approval_id'" is a crash the app caught and hid
+                msg = (f"your app answered 'handled' but reported an error: {SCRUB.sub('<id>', str(ans.get('summary')))[:200]} "
+                       "(a caught crash is not a handled event: fix its cause)")
                 errs[msg] = errs.get(msg, 0) + 1
         tail = r.get("app_log_tail") or ""
         if "Traceback" in tail:

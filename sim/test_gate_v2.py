@@ -170,6 +170,22 @@ _llm.chat = _real
 check("6 rejected checks are rewritten in more than one request", _saved["rewrite"]["batches"] > 1, _saved["rewrite"])
 check("no rewrite request carries the first answer back", max(_sizes[1:]) < _sizes[0] + G.REWRITE_BUDGET + 3000, _sizes)
 
+# lookups with no required argument answer from the real example unless the check seeds them (t10: kitchen cutoffs)
+_tools = [{"name": "kitchen_get_cutoffs", "inputSchema": {"properties": {}}},
+          {"name": "helpdesk_get_ticket", "inputSchema": {"properties": {"ticket_id": {}}, "required": ["ticket_id"]}},
+          {"name": "kitchen_file_report", "inputSchema": {"properties": {}}}]
+_real_ex = worldinfo.examples
+worldinfo.examples = lambda pid, names: {"kitchen_get_cutoffs": [{"tue": "18:00"}], "helpdesk_get_ticket": [{"ticket": {}}],
+                                         "kitchen_file_report": [{"ok": True}]}
+_d = G.default_seed("x", _tools)
+worldinfo.examples = _real_ex
+check("argument-free lookups get a default answer; id lookups and writes do not", list(_d) == ["kitchen_get_cutoffs"], _d)
+
+# a 'handled' answer that reports an error is called out to the builder
+_fb = G.judge([{"check": {"id": "H", "rule_id": "R1", "expect": {"must_call": [{"tool": "helpdesk_reply"}]}}, "calls": [], "started": True,
+                "answers": [{"answer": {"status": "handled", "summary": "Unexpected error: 'approval_id'"}}]}])["feedback"]
+check("a caught crash answered as 'handled' is named in the feedback", any("caught crash" in f for f in _fb), _fb)
+
 # the builder's brief names each nested field's read path, from real answers (Larkspur t7: read at the wrong level)
 fp = worldinfo.field_paths({"helpdesk_get_ticket": [{"ticket": {"order_id": "X"}, "replies": [{"by": "a"}]}]})
 check("read paths follow the nesting", 'r["ticket"]["order_id"]' in fp["helpdesk_get_ticket"]

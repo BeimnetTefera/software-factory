@@ -65,6 +65,9 @@ names are in `world_tools.json`. **`world_examples.json` shows REAL answers reco
 before writing any code that reads a result):** {envelope}
 How to read each result (paths found in the real answers; use them exactly, nested keys are nested):
 {paths}
+**Before you finish, run `python3 selfcheck.py` and fix every FAIL it prints** (it starts your app against a stand-in
+world filled with the example answers and sends one event of each kind, twice). Never catch an error just to answer
+"handled": an event you could not handle must fail visibly, or be handed to a person on purpose.
 A result that says it is unavailable, or an error, is a failure: retry, and never act on data you could not read.
 Take ids from the event and from the text the client's customer wrote, and look them up directly; never assume a tool
 links two records unless its description says so. If a value a rule needs (an amount, a fee, a date) is in no tool
@@ -184,6 +187,19 @@ def _envelope_note(env):
     return "the examples show each tool's whole answer."
 
 
+def selfcheck_files(pid):
+    """v2: the builder runs its app once before finishing (Larkspur t10: the free builder shipped the same timezone
+    crash 4 rounds running). selfcheck.py + a stand-alone copy of the stand-in world, filled only from the client's
+    PUBLIC example answers (world_examples.json): never the examiner's checks."""
+    import inspect
+    from . import world
+    here = Path(__file__).parent
+    inline = "\n".join(f"{name} = re.compile({getattr(world, name).pattern!r}, re.I)" for name in ("LOOKUP", "CHANGES", "READ_NOUNS"))
+    mock = (here / "mockworld.py").read_text().replace("from .world import is_lookup", inline + "\n\n\n" + inspect.getsource(world.is_lookup))
+    return {"selfcheck.py": (here / "selfcheck_app.py").read_text(), "_mockworld.py": mock,
+            "envelope.json": json.dumps(worldinfo.envelope(pid))}
+
+
 def prepare(pid, order, world_tools, feedback=None, lessons=""):
     """Write the brief and the inputs Pi works from. Safe to repeat: files are rewritten, Pi's code is kept."""
     ws = workspace(pid)
@@ -199,6 +215,7 @@ def prepare(pid, order, world_tools, feedback=None, lessons=""):
              "events.json": json.dumps(worldinfo.event_kinds(), indent=1)}
     if (prod / "changes.json").exists():
         files["changes.json"] = (prod / "changes.json").read_text()
+    files.update(selfcheck_files(pid))
     fb = ""
     if feedback:
         files["FEEDBACK.md"] = "# The examiner's feedback on your last version\n\n" + "\n".join(f"- {f}" for f in feedback)
