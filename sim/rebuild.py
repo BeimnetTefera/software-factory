@@ -20,6 +20,7 @@ from pathlib import Path
 
 os.environ.setdefault("BUILD_CHECKPOINT", "memory")
 os.environ.setdefault("GITHUB_OFFLINE", "1")
+os.environ.setdefault("FREE_ONLY", "1")  # rebuilds are tests: never spend paid credit
 
 from harness import env  # noqa: E402
 

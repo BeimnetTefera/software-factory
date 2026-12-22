@@ -122,6 +122,23 @@ fb = " ".join(res["crash"]["feedback"])
 check("builder feedback names the crash", "KeyError" in fb, res["crash"]["feedback"])
 check("builder feedback leaks no seeded value", "2237" not in " ".join(res["twice"]["feedback"]) and "O-2" not in fb, res["twice"]["feedback"])
 
+# hollow app: answers 'handled' and calls nothing (Larkspur t6 round 3). Judged on recorded results, no app needed.
+def fake(check, calls):
+    return {"check": check, "rule_id": check.get("rule_id"), "id": check["id"], "calls": calls, "started": True,
+            "answers": [{"answer": {"status": "handled", "summary": "Handled all rules"}}]}
+
+
+must_not = {"id": "N", "rule_id": "R1", "expect": {"must_call": [], "must_not_call": [{"tool": "payments_refund"}]}}
+must_do = {"id": "D", "rule_id": "R2", "expect": {"must_call": [{"tool": "helpdesk_reply", "args": {"ticket_id": "T1"}}]}}
+reply = {"tool": "helpdesk_reply", "args": {"ticket_id": "T1"}, "delivery": "e1.0", "write": True, "replay": False}
+hollow = G.judge([fake(dict(must_not, id=f"N{i}"), []) for i in range(8)] + [fake(must_do, [])])
+check("an app that calls nothing fails, even at 8/9 right", not hollow["passed"] and hollow["hollow"], hollow["right"])
+check("its feedback says it called no tool", "called no tool" in hollow["feedback"][0], hollow["feedback"][:1])
+lazy = G.judge([fake(dict(must_not, id=f"N{i}"), [reply]) for i in range(8)] + [fake(dict(must_do, id=f"D{i}"), []) for i in range(3)])
+check("8/11 overall but 0/3 where it must act: fails", not lazy["passed"] and lazy["acting_right"] == "0/3", lazy)
+busy = G.judge([fake(dict(must_not, id=f"N{i}"), [reply]) for i in range(2)] + [fake(dict(must_do, id=f"D{i}"), [reply]) for i in range(3)])
+check("an app that does the work passes", busy["passed"] and busy["acting_right"] == "3/3", busy)
+
 # grounding: exact values no correct app could know are dropped, and the drop is recorded
 g = {"seed": {"helpdesk_get_ticket": [{"args": {"ticket_id": "T-9"}, "response": {"text": "x"}}]},
      "events": [{"kind": "ticket.created", "payload": {"ticket_id": "T-9"}}],

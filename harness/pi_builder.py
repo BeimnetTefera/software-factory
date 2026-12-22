@@ -28,7 +28,7 @@ def default_models(paid=False):
     flash-lite. On the paid key (PI_PAID=1) gemini-3-flash first, flash-lite as backup. PI_MODELS overrides both."""
     if os.environ.get("PI_MODELS"):
         return [m for m in os.environ["PI_MODELS"].split(",") if m]
-    if paid or os.environ.get("PI_PAID") == "1":
+    if (paid or os.environ.get("PI_PAID") == "1") and os.environ.get("FREE_ONLY") != "1":
         return ["google/gemini-3-flash-preview", "google/gemini-3.1-flash-lite-preview"]
     return ["google/gemini-3.1-flash-lite-preview"]
 PI_TIMEOUT_S = int(os.environ.get("PI_TIMEOUT_S", "900"))
@@ -118,7 +118,7 @@ def gemini_key(paid=False):
     """The free key by default; the paid one (GEMINI_PAID_API_KEY) only when asked for (PI_PAID=1 or --paid)."""
     from . import env
     env.load()
-    if paid or os.environ.get("PI_PAID") == "1":
+    if (paid or os.environ.get("PI_PAID") == "1") and os.environ.get("FREE_ONLY") != "1":
         # Day 6: the user put the paid key in GEMINI_API_KEY itself; a separate GEMINI_PAID_API_KEY still wins if set
         return os.environ.get("GEMINI_PAID_API_KEY") or os.environ.get("GEMINI_API_KEY", ""), "paid"
     return os.environ.get("GEMINI_API_KEY", ""), "free"
@@ -131,6 +131,8 @@ def pi_task(ws, prompt, model, timeout_s, trace_name, paid=False, metadata=None)
     key, which = gemini_key(paid)
     t0 = time.time()
     extra, flag = {"GEMINI_API_KEY": key}, f"--model {model}"
+    if model.startswith("openrouter/") and os.environ.get("FREE_ONLY") == "1":
+        raise BuildError(f"FREE_ONLY=1: refusing the paid model {model}")
     if model.startswith("openrouter/"):  # v2 escalation: a stronger model through OpenRouter (the paid key crosses the wall only now)
         from . import env as _env
         _env.load()

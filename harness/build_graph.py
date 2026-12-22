@@ -46,7 +46,9 @@ MAX_ROUNDS = int(os.environ.get("BUILD_MAX_ROUNDS", "3"))  # Day 6: 2 on the pai
 # Pi's own code and the investigator's diagnosis; never the hidden checks). If those fail too, the order FAILS:
 # nothing unchecked is released (Week 2 released the hand-written app ungated and recorded "passed").
 ESCALATE_ROUNDS = int(os.environ.get("BUILD_ESCALATE_ROUNDS", "2"))
-ESCALATE_MODEL = os.environ.get("PI_ESCALATE_MODEL", "openrouter/google/gemini-3.1-pro-preview")
+ESCALATE_MODEL = os.environ.get("PI_ESCALATE_MODEL") or (
+    # FREE_ONLY=1: the free key's strongest model (gemini-3-flash, 20 requests/day) instead of paid Gemini Pro
+    "google/gemini-3-flash-preview" if os.environ.get("FREE_ONLY") == "1" else "openrouter/google/gemini-3.1-pro-preview")
 
 
 class Build(TypedDict, total=False):
@@ -284,7 +286,7 @@ def implement(s):
     log = Path("var/logs") / f"{pid}-pi.log"
     try:
         model, secs, trace = pi_builder.run_pi(pid, log, {"order": s["order_id"], "version": s["version"], "round": s.get("round", 0)},
-                                               models=[ESCALATE_MODEL] if escalate else None)
+                                               models=[ESCALATE_MODEL] + (["google/gemini-3.1-flash-lite-preview"] if os.environ.get("FREE_ONLY") == "1" else []) if escalate else None)
         problem = pi_builder.smoke(pid)
     except pi_builder.ProviderDown as err:
         # v2: the provider failed, not the builder: no round is used up and no gate verdict is faked. The step stops;

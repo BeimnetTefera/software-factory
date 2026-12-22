@@ -64,6 +64,8 @@ def _routes(role):
         if prov == "gemini":
             return [(name, gem[0], k, model) for name, k in gem_keys]
         if prov == "openrouter":  # Day 7: one paid key ($3 credit), many model families behind one OpenAI-style API
+            if free_only():  # v2: FREE_ONLY=1 keeps the paid credit untouched: these routes vanish, free ones stay
+                return []
             k = e("OPENROUTER_API_KEY")
             return [("openrouter", e("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"), k, model)] if k else []
         return [(prov, *gem, model)]
@@ -101,6 +103,11 @@ def _routes(role):
         routes = expand("openrouter", e("MODEL_I_OPENROUTER")) if e("MODEL_I_OPENROUTER") else []
         return routes + _routes("C")
     raise LLMError(f"unknown role {role!r} (use 'A', 'B', 'C' or 'I')")
+
+
+def free_only():
+    """FREE_ONLY=1: no call may spend paid credit (OpenRouter). Only Groq and the free Gemini key are used."""
+    return os.environ.get("FREE_ONLY") == "1"
 
 
 # Day 3: Groq's free tier also allows only 100 requests/DAY per model. A route that said "come back in 14 min"
