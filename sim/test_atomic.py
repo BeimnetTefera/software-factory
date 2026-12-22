@@ -17,9 +17,13 @@ bad, stop = [], threading.Event()
 
 
 def writer():
-    for i in range(300):
-        W.save_tools(PID, tools_a if i % 2 else tools_b)
-    stop.set()
+    try:
+        for i in range(300):
+            W.save_tools(PID, tools_a if i % 2 else tools_b)
+    except Exception as e:
+        bad.append(f"writer: {e!r}")
+    finally:
+        stop.set()  # the readers must always stop (a dead writer hung the test once)
 
 
 def reader():

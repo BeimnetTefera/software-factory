@@ -68,8 +68,11 @@ def app_tools(pid, refresh=False):
 
 def save_tools(pid, tools):
     path = _prod(pid) / "world_tools.json"
-    if path.exists() and read_json(path) == tools:
-        return  # unchanged: don't rewrite a file another step may be reading
+    try:
+        if path.exists() and read_json(path) == tools:
+            return  # unchanged: don't rewrite a file another step may be reading
+    except (FileNotFoundError, ValueError):
+        pass  # could not compare: just write it
     write_atomic(path, json.dumps(tools, indent=2))
 
 
