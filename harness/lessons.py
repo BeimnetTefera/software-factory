@@ -23,7 +23,25 @@ MAX_LOADED = {"builder": 8, "examiner": 5, "discovery": 5}
 PROVE_AFTER = 3
 RETIRE_AFTER = 3
 SIMILAR = 0.5
-_lock = threading.Lock()
+class _Lock:
+    """One writer at a time, across threads AND processes (two builds may run at once)."""
+    _t = threading.Lock()
+
+    def __enter__(self):
+        import fcntl
+        self._t.acquire()
+        PATH.parent.mkdir(parents=True, exist_ok=True)
+        self.f = open(PATH.with_suffix(".lock"), "w")
+        fcntl.flock(self.f, fcntl.LOCK_EX)
+
+    def __exit__(self, *a):
+        import fcntl
+        fcntl.flock(self.f, fcntl.LOCK_UN)
+        self.f.close()
+        self._t.release()
+
+
+_lock = _Lock()
 
 
 def _load():
