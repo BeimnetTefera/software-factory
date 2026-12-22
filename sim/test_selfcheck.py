@@ -29,16 +29,18 @@ class H(BaseHTTPRequestHandler):
         self.send_response(200); self.end_headers(); self.wfile.write(b'{"ok": true}')
     def do_POST(self):
         ev = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        t = c.data("helpdesk_get_ticket", {"ticket_id": ev["payload"]["ticket_id"]})
         MODE
         self.send_response(200); self.end_headers(); self.wfile.write(json.dumps({"status": "handled", "summary": summary}).encode())
 HTTPServer(("127.0.0.1", int(os.environ["PORT"])), H).serve_forever()
 '''
-MODES = {"good": 'summary = "read order " + t["ticket"]["order_id"]',
-         "crash": 'summary = "read order " + t["order_id"]',
-         "hidden": 'try:\n            summary = t["order_id"]\n        except Exception as e:\n            summary = f"Unexpected error: {e}"'}
+READ = 't = c.data("helpdesk_get_ticket", {"ticket_id": ev["payload"]["ticket_id"]})\n        '
+MODES = {"good": READ + 'summary = "read order " + t["ticket"]["order_id"]',
+         "crash": READ + 'summary = "read order " + t["order_id"]',
+         "hollow": 'summary = "Ticket created (R1, R2, R3)"',
+         "hidden": READ + 'try:\n            summary = t["order_id"]\n        except Exception as e:\n            summary = f"Unexpected error: {e}"'}
 examples = {"helpdesk_get_ticket": [{"ticket": {"order_id": "O-1", "kind": "message"}, "text": "hi"}]}
-tools = [{"name": "helpdesk_get_ticket", "inputSchema": {"properties": {"ticket_id": {}}, "required": ["ticket_id"]}}]
+# the form the builder's workspace really has (build_graph.implement writes "arguments" + "required")
+tools = [{"name": "helpdesk_get_ticket", "description": "", "arguments": {"ticket_id": {"type": "string"}}, "required": ["ticket_id"]}]
 worldinfo.envelope = lambda pid: {"path": ["data", "payload"], "template": {"ok": True, "data": {"payload": "__payload__"}, "error": None}}
 res = {}
 for mode, line in MODES.items():
@@ -57,5 +59,8 @@ for mode, line in MODES.items():
 check("a working app: exit 0", res["good"].returncode == 0, res["good"].stdout[-600:] + res["good"].stderr[-600:])
 check("a crashing app: exit 1 with its traceback", res["crash"].returncode == 1 and "KeyError" in res["crash"].stdout, res["crash"].stdout[-600:])
 check("a crash hidden as 'handled': exit 1, called out", res["hidden"].returncode == 1 and "crash you caught" in res["hidden"].stdout, res["hidden"].stdout[-600:])
+check("a hollow app (no world call, claims rules): exit 1, called out",
+      res["hollow"].returncode == 1 and "called no world tool" in res["hollow"].stdout and "never looked it up" in res["hollow"].stdout,
+      res["hollow"].stdout[-600:])
 print("\nALL PASS" if ok else "\nSOME FAILED")
 raise SystemExit(0 if ok else 1)

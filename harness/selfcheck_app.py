@@ -49,7 +49,10 @@ def http(method, url, body=None, timeout=30):
 
 
 def main():
-    tools = json.loads((HERE / "world_tools.json").read_text())
+    # world_tools.json lists each tool's "arguments" and "required"; the stand-in world reads the MCP form
+    tools = [t if t.get("inputSchema") else {**t, "inputSchema": {"type": "object", "properties": t.get("arguments") or {},
+                                                                    "required": t.get("required") or []}}
+             for t in json.loads((HERE / "world_tools.json").read_text())]
     examples = json.loads((HERE / "world_examples.json").read_text())
     events = json.loads((HERE / "events.json").read_text())
     envelope = json.loads((HERE / "envelope.json").read_text())
@@ -59,6 +62,9 @@ def main():
     seeds = [{tool: [{"args": {}, "response": answers[min(j, len(answers) - 1)]}] for tool, answers in examples.items() if answers}
              for j in range(n_variants)]
     seed = seeds[0]
+    by_name = {t["name"]: t for t in tools}
+    required = lambda name: set((by_name[name].get("inputSchema") or {}).get("required") or [])
+    total_calls = 0
     world = M.MockWorld(tools, envelope)
     world.reset(seed)
     port, tmp = free_port(), Path(tempfile.mkdtemp())
@@ -90,18 +96,31 @@ def main():
             out = log.read_text(errors="replace")[seen:]
             code, ans = answers[0]
             summary = str(ans.get("summary") or "")
+            first = [c for c in world.calls if c["delivery"].endswith(".0")]
+            total_calls += len(first)
+            # an id in the event that some lookup takes on its own: a real app reads that record before acting
+            unread = [f"{k}={v}" for k, v in payload.items() if isinstance(v, (str, int)) and not isinstance(v, bool)
+                      and any(required(t) == {k} and not M.is_write(t) for t in by_name)
+                      and not any(c["tool"] in by_name and required(c["tool"]) == {k} for c in first)]
             bad = (code != 200 or ans.get("status") not in ("handled", "deferred") or "Traceback" in out
-                   or any(w in summary.lower() for w in ERROR_WORDS))
+                   or any(w in summary.lower() for w in ERROR_WORDS) or bool(unread))
             problems += bad
             print(f"\n{'FAIL' if bad else 'ok  '} {kind} (example set {j + 1}/{n_variants})  ->  HTTP {code} {json.dumps(ans)[:300]}")
             for c in world.calls:
                 if c["delivery"].endswith(".0"):
                     print(f"       called {c['tool']}({json.dumps(c['args'])[:120]})" + (f"  REFUSED: {c['error']}" if c.get("error") else ""))
+            if unread:
+                print(f"       the event names {', '.join(unread)} but your app never looked it up: read the record "
+                      "(see world_tools.json) and decide from what it says")
             if "Traceback" in out:
                 print("       your app printed:\n" + "\n".join("         " + line for line in out.strip().splitlines()[-25:]))
             elif bad and summary:
                 print("       your answer reports a problem: a summary that says error/failed is a crash you caught, "
                       "not a handled event; fix the cause")
+        if not total_calls:
+            problems += 1
+            print("\nFAIL your app called no world tool for any event: it cannot be following the rules. Each rule "
+                  "needs the app to read the records (tickets, orders, ...) and then act through the tools.")
     finally:
         app.terminate()
         world.close()
