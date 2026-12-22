@@ -19,3 +19,8 @@
 - t11: builder ran selfcheck but app was hollow (no calls) and selfcheck passed it. Fixed: selfcheck fails hollow apps and unread event records (6 cases flagged on t10's app).
 - Checked and ruled out: harness tool copy uses inputSchema (only the builder's copy uses arguments/required) -> gate validation was fine.
 - Final free-only tally (2026-12-22): Halden released 3 of 4 complete runs (h5 8/9, h6 4/5, h8 6/8; h4 failed). Larkspur 0 released (t12 see ledger/larkspur-v2-t12.jsonl).
+
+## 2026-12-22 (evening) — one fresh free-only rebuild per client before merging v2
+- Halden m1: 3/8 -> 2/8 -> 3/8 -> 4/7 -> 6/7, not released: 1 unsafe result in the last round. Larkspur m2: 0/7, 0/7, 0/7, 1/7, 3/7, not released.
+- Larkspur m1 never started: both rebuilds wanted port 8090. Two at once need a different MODEL_PROXY_PORT each.
+- Offline tests: all 9 files in sim/ pass. They use stand-ins, so they say nothing about build quality.

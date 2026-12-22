@@ -56,6 +56,13 @@ Each claim names the file that backs it. Known gaps follow; they are stated here
    container (decision recorded in `docs/evidence.md`).
 10. Per-call money cost is not logged, only tokens; the $0.61 OpenRouter spend also includes fake-world tests.
 11. Discovery repeats itself: 50 questions gave 18 distinct answers in run 2 (21 in run 1).
+14. **Harness v2 (offline rebuilds, no Sim Hours run yet) does not build reliably.** Of the finished rebuilds in
+   `sim/rebuild_results.jsonl`, Halden passed the gate in 4 of 7 and Larkspur in 0 of 12 (two of those 12 ended in an error).
+   v2 no longer releases an app that failed the gate, so gap 12 describes the Week 2 runs, not v2.
+15. **Clients are not fully separated** (found 2026-12-22 with three stand-in apps): after a crash the harness restarts a
+   client's app as the hand-written refund app (`harness/deploy.py`, `live_ready`); an event from an unknown run goes to the
+   newest client, and two clients' events with the same id and no run id count as one (`harness/webhooks.py`).
+   Ordinary requests did not mix. The mold's fixed fields are still refund-shaped (`harness/discovery.py`, `MOLD`).
 
 ## A note to a client
 This harness can learn a small business's rules by asking its people, and it keeps money safe in code rather than
