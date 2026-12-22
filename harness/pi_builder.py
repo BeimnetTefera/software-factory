@@ -32,6 +32,7 @@ def default_models(paid=False):
         return ["google/gemini-3-flash-preview", "google/gemini-3.1-flash-lite-preview"]
     return ["google/gemini-3.1-flash-lite-preview"]
 PI_TIMEOUT_S = int(os.environ.get("PI_TIMEOUT_S", "900"))
+BACKOFF = [15, 45, 90]  # seconds between tries when the provider itself fails
 
 BRIEF = """# Build brief: {client}
 
@@ -88,6 +89,14 @@ amounts, limits, dates and "has this been paid already" must be decided by your 
 
 class BuildError(RuntimeError):
     pass
+
+
+class ProviderDown(BuildError):
+    """The builder's model provider failed (empty answers, 5xx, overload): not the builder's mistake."""
+
+
+PROVIDER_FAULT = ("provider returned an empty response", "overloaded", "503", "502", "500 ", "internal server error",
+                  "timeout", "econnreset", "service unavailable", "upstream")
 
 
 def workspace(pid):
@@ -222,7 +231,7 @@ def run_pi(pid, log_path, metadata=None, models=None):
     import re
     ws = workspace(pid)
     prompt = "Read BRIEF.md and every file it names, then build the app exactly as it says."
-    last = ""
+    last, faults = "", []
     for model in [m for m in (models_override or default_models()) for _ in range(3)]:
         r = pi_task(ws, prompt, model, PI_TIMEOUT_S, f"pi.implement {pid}", metadata={"product": pid, **(metadata or {})})
         with open(log_path, "a") as f:
@@ -232,11 +241,16 @@ def run_pi(pid, log_path, metadata=None, models=None):
         if r["ok"] and (ws / "app" / "__main__.py").exists():
             return model, r["seconds"], r["trace_url"]
         last = f"{model}: {str(r['error'] or r['text'])[-300:]}"
+        faults.append(any(k in str(r["error"] or "").lower() for k in PROVIDER_FAULT))
         wait = re.search(r'retryDelay[^0-9]*(\d+)s', str(r["error"]))
         if wait and int(wait.group(1)) <= 120:
             time.sleep(int(wait.group(1)) + 2)
         elif "429" in str(r["error"]):
             continue
+        elif faults[-1]:  # v2: Larkspur t5 round 4: 3 empty answers 10 s apart; back off instead
+            time.sleep(BACKOFF[min(len([f for f in faults if f]) - 1, len(BACKOFF) - 1)])
+    if faults and all(faults):
+        raise ProviderDown(f"the builder's model provider kept failing ({last})")
     raise BuildError(f"Pi did not produce app/__main__.py ({last})")
 
 

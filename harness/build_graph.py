@@ -286,6 +286,11 @@ def implement(s):
         model, secs, trace = pi_builder.run_pi(pid, log, {"order": s["order_id"], "version": s["version"], "round": s.get("round", 0)},
                                                models=[ESCALATE_MODEL] if escalate else None)
         problem = pi_builder.smoke(pid)
+    except pi_builder.ProviderDown as err:
+        # v2: the provider failed, not the builder: no round is used up and no gate verdict is faked. The step stops;
+        # the checkpoint keeps the build, and the next start (resume_all) picks it up at this step.
+        store.event("build.provider_down", pid, order_id=s["order_id"], error=str(err)[:300])
+        raise RuntimeError(f"builder model unavailable, build paused at implement (resumable): {str(err)[:200]}")
     except pi_builder.BuildError as err:  # Day 6: Pi out of quota is a failed ROUND (-> feedback / fallback), not a failed order
         model, secs, trace, problem = None, None, None, f"Pi could not finish: {str(err)[:300]}"
         if not (ws / "app" / "__main__.py").exists():
