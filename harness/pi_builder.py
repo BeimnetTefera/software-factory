@@ -63,6 +63,8 @@ Call it with `app/world_client.py`: `c = Client(os.environ["WORLD_URL"], os.envi
 every call; read fields straight from what it returns, shaped exactly like the examples. Tool names, descriptions and the exact argument
 names are in `world_tools.json`. **`world_examples.json` shows REAL answers recorded from THIS client's world (read it
 before writing any code that reads a result):** {envelope}
+How to read each result (paths found in the real answers; use them exactly, nested keys are nested):
+{paths}
 A result that says it is unavailable, or an error, is a failure: retry, and never act on data you could not read.
 Take ids from the event and from the text the client's customer wrote, and look them up directly; never assume a tool
 links two records unless its description says so. If a value a rule needs (an amount, a fee, a date) is in no tool
@@ -193,7 +195,7 @@ def prepare(pid, order, world_tools, feedback=None, lessons=""):
     clean = {"rules": mold.get("rules", []), "params": mold.get("params", {}), "defaults": mold.get("defaults")}
     files = {"mold.json": json.dumps(clean, indent=2), "world_tools.json": json.dumps(world_tools, indent=2),
              # v2: THIS client's recorded answers (Week 2 gave every client Halden's: Larkspur's apps read the wrong shape)
-             "world_examples.json": json.dumps(worldinfo.examples(pid, {t["name"] for t in world_tools}), indent=1),
+             "world_examples.json": json.dumps(examples := worldinfo.examples(pid, {t["name"] for t in world_tools}), indent=1),
              "events.json": json.dumps(worldinfo.event_kinds(), indent=1)}
     if (prod / "changes.json").exists():
         files["changes.json"] = (prod / "changes.json").read_text()
@@ -203,6 +205,7 @@ def prepare(pid, order, world_tools, feedback=None, lessons=""):
         fb = "\n## Your last version failed checks\nRead FEEDBACK.md: each line names a rule and what went wrong. Fix the code, keep what works.\n"
     files["BRIEF.md"] = BRIEF.format(client=order.get("client_name") or pid, request=(order.get("request_text") or "").strip(),
                                      feedback=fb, envelope=_envelope_note(worldinfo.envelope(pid)),
+                                     paths=worldinfo.field_paths_text(examples) or "(no recorded answers)",
                                      lessons=("\n## Lessons from earlier builds (follow them)\n" + lessons + "\n") if lessons else "")
     files[".gitignore"] = "__pycache__/\n*.pyc\ndata/\n"
     for name, text in files.items():

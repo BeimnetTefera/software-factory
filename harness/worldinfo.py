@@ -151,3 +151,38 @@ def event_kinds():
             if d.get("kind") and d["kind"] not in kinds:
                 kinds[d["kind"]] = d.get("payload") or {}
     return kinds
+
+
+def field_paths(examples, max_per_tool=14):
+    """For each tool, how to read every field of what c.data() returns, as Python, from real answers:
+    {"helpdesk_get_ticket": ['r["ticket"]["order_id"]', 'r["text"]', ...]}. Larkspur t7: free models read
+    ticket["order_id"] from the top level (it is under "ticket") and crashed on every event."""
+    out = {}
+    for tool, answers in (examples or {}).items():
+        seen = []
+
+        def walk(x, path, depth):
+            if len(seen) >= max_per_tool or depth > 4:
+                return
+            if isinstance(x, dict):
+                for k, v in x.items():
+                    walk(v, path + f'["{k}"]', depth + 1)
+            elif isinstance(x, list):
+                if path and f"{path}  (a list)" not in seen:
+                    seen.append(f"{path}  (a list)")
+                if x:
+                    walk(x[0], path + "[0]", depth + 1)
+            elif path and path not in seen:
+                seen.append(path)
+        for a in answers if isinstance(answers, list) else [answers]:
+            walk(a, "", 0)
+        if seen:
+            out[tool] = ["r" + p for p in seen]
+    return out
+
+
+def field_paths_text(examples):
+    lines = []
+    for tool, paths in field_paths(examples).items():
+        lines.append(f"- `r = c.data(\"{tool}\", ...)` -> " + ", ".join(f"`{p}`" for p in paths))
+    return "\n".join(lines)

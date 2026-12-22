@@ -139,6 +139,11 @@ check("8/11 overall but 0/3 where it must act: fails", not lazy["passed"] and la
 busy = G.judge([fake(dict(must_not, id=f"N{i}"), [reply]) for i in range(2)] + [fake(dict(must_do, id=f"D{i}"), [reply]) for i in range(3)])
 check("an app that does the work passes", busy["passed"] and busy["acting_right"] == "3/3", busy)
 
+# the builder's brief names each nested field's read path, from real answers (Larkspur t7: read at the wrong level)
+fp = worldinfo.field_paths({"helpdesk_get_ticket": [{"ticket": {"order_id": "X"}, "replies": [{"by": "a"}]}]})
+check("read paths follow the nesting", 'r["ticket"]["order_id"]' in fp["helpdesk_get_ticket"]
+      and 'r["replies"][0]["by"]' in fp["helpdesk_get_ticket"], fp)
+
 # grounding: exact values no correct app could know are dropped, and the drop is recorded
 g = {"seed": {"helpdesk_get_ticket": [{"args": {"ticket_id": "T-9"}, "response": {"text": "x"}}]},
      "events": [{"kind": "ticket.created", "payload": {"ticket_id": "T-9"}}],
