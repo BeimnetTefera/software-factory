@@ -63,11 +63,13 @@ def _sim(a, b):
     return len(wa & wb) / len(wa | wb) if wa and wb else 0.0
 
 
-def load_for(role, build):
-    """The lesson texts for one role, and mark them as used by `build` (e.g. "pid/order/r1")."""
+def load_for(role, build, client=None):
+    """The lessons for one role, and mark them as used by `build` ("pid/order"). Client-scoped lessons load only
+    for the same client (Halden's builder was given Larkspur's "office-order" lessons: noise in its brief)."""
     with _lock:
         db = _load()
-        live = [l for l in db["lessons"] if l["for"] == role and l["status"] in ("proven", "candidate")]
+        live = [l for l in db["lessons"] if l["for"] == role and l["status"] in ("proven", "candidate")
+                and (l.get("scope", "client") == "any" or not client or l.get("client") == client)]
         live.sort(key=lambda l: (l["status"] != "proven", -l.get("seen", 1), l["created"]))
         chosen = live[:MAX_LOADED.get(role, 5)]
         for l in chosen:
@@ -81,7 +83,7 @@ def as_text(lessons):
     return "\n".join(f"- {l['text']}" for l in lessons)
 
 
-def learn(verdicts, build):
+def learn(verdicts, build, client=None):
     """Add each verdict's lesson. A lesson nearly equal to one loaded in this build means that lesson FAILED to
     prevent the mistake (recurred); equal to one not loaded means the mistake is common (seen += 1)."""
     out = {"added": [], "recurred": [], "seen_again": []}
@@ -91,7 +93,9 @@ def learn(verdicts, build):
             text, role = str(v.get("lesson") or "").strip(), v.get("lesson_for")
             if not text or role not in MAX_LOADED:
                 continue
-            match = max((l for l in db["lessons"] if l["for"] == role), key=lambda l: _sim(l["text"], text), default=None)
+            scope = "any" if v.get("lesson_scope") == "any" else "client"
+            pool = [l for l in db["lessons"] if l["for"] == role and (l.get("scope", "client") == "any" or l.get("client") == client)]
+            match = max(pool, key=lambda l: _sim(l["text"], text), default=None)
             if match and _sim(match["text"], text) >= SIMILAR:
                 if build in match["used_in"]:
                     match.setdefault("recurred_in", []).append(build)
@@ -104,6 +108,7 @@ def learn(verdicts, build):
                 continue
             lid = f"L{len(db['lessons']) + 1}"
             db["lessons"].append({"id": lid, "for": role, "text": text, "status": "candidate", "created": time.time(),
+                                  "scope": scope, "client": client,
                                   "from": {"build": build, "check": v.get("check_id"), "blame": v.get("blame"),
                                            "evidence": str(v.get("evidence") or "")[:400]},
                                   "seen": 1, "used_in": [], "recurred_in": [], "history": []})

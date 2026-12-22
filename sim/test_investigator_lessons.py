@@ -59,5 +59,19 @@ check("same mistake back 3 times while loaded -> retired", l2["status"] == "reti
 check("a retired lesson is never loaded again", all(x["id"] != "L2" for x in L.load_for("builder", "q/o5")))
 check("every status change is recorded with its reason", l2["history"] and "came back" in l2["history"][-1]["why"], l2["history"])
 
+# scrub cuts whole words only (a check item "Tent" once turned "consistently" into "consis<value>ly")
+c2 = {"seed": {"orders_get": [{"response": {"lines": [{"name": "Tent"}]}}]}, "events": [], "expect": {}}
+check("scrub leaves words that merely contain a value", I.scrub("Normalize both consistently; the Tent line", c2)
+      == "Normalize both consistently; the <value> line", I.scrub("Normalize both consistently; the Tent line", c2))
+
+# lessons are scoped: a client lesson never reaches another client; an 'any' lesson reaches everyone
+L.PATH = Path(tempfile.mkdtemp()) / "lessons.json"
+L.learn([{"lesson": "Office orders need Tomas approval before any refund", "lesson_for": "builder", "lesson_scope": "client"}], "lk/o1", "Larkspur")
+L.learn([{"lesson": "Normalize datetimes to one timezone before subtracting them", "lesson_for": "builder", "lesson_scope": "any"}], "lk/o1", "Larkspur")
+to_halden = [l["text"] for l in L.load_for("builder", "hd/o1", "Halden")]
+to_lk = [l["text"] for l in L.load_for("builder", "lk/o2", "Larkspur")]
+check("a client lesson stays with its client", not any("Office" in t for t in to_halden) and any("Office" in t for t in to_lk), to_halden)
+check("a general lesson reaches every client", any("timezone" in t for t in to_halden), to_halden)
+
 print("\nALL PASS" if ok else "\nSOME FAILED")
 raise SystemExit(0 if ok else 1)

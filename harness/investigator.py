@@ -52,7 +52,9 @@ Reply with JSON {{"verdicts": [{{
                    value, id, amount or text from the check",
   "question": "only if blame is mold: one plain question to the client's person that would settle the rule",
   "lesson": "one sentence a future build (or examiner, or discovery) should follow so this never happens again",
-  "lesson_for": "builder" | "examiner" | "discovery"
+  "lesson_for": "builder" | "examiner" | "discovery",
+  "lesson_scope": "any" if the lesson holds for every client (write it with no business names), "client" if it
+                  only makes sense for this client's business
 }}]}}"""
 
 
@@ -144,7 +146,8 @@ def scrub(note, check):
     for lit in sorted(lits, key=len, reverse=True):
         if TOOLISH.match(lit) or re.fullmatch(r"R\d+", lit) or len(lit) > 200:
             continue
-        note = re.sub(re.escape(lit), "<value>", note, flags=re.I)
+        # whole words only: "Tent" (an item in a check) once turned "consistently" into "consis<value>ly"
+        note = re.sub(r"(?<![A-Za-z0-9_])" + re.escape(lit) + r"(?![A-Za-z0-9_])", "<value>", note, flags=re.I)
     return note
 
 

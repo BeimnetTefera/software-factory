@@ -100,6 +100,11 @@ def _step(name, s, t0, **out):
     return {**out, "steps": [line]}  # the reducer appends it to the saved list
 
 
+def _client(s):
+    """Who the lessons belong to: the client's name (the same business across runs and orders)."""
+    return (_order(s) or {}).get("client_name") or s.get("product_id")
+
+
 def _order(s):
     return store.get_order(s["order_id"])
 
@@ -201,7 +206,7 @@ def write_checks(s):
     store.set_order(s["order_id"], state="building", stage="evaluate", note="the examiner is writing hidden checks")
     try:
         from . import lessons as L
-        les = L.load_for("examiner", f"{s['product_id']}/{s['order_id']}")
+        les = L.load_for("examiner", f"{s['product_id']}/{s['order_id']}", _client(s))
         for attempt in range(3):  # v2: one failed model reply must not end the order with zero checks (rebuild t4)
             try:
                 saved = G.write_checks(s["product_id"], s["order_id"], _order(s).get("run_id", ""), order=_order(s),
@@ -262,7 +267,7 @@ def implement(s):
     tools = [{"name": t["name"], "description": t.get("description", "")[:400],
               "arguments": t.get("inputSchema", {}).get("properties", {}), "required": t.get("inputSchema", {}).get("required", [])}
              for t in raw]
-    les = L.load_for("builder", f"{pid}/{s['order_id']}")
+    les = L.load_for("builder", f"{pid}/{s['order_id']}", _client(s))
     escalate = s.get("round", 0) >= MAX_ROUNDS
     ws = pi_builder.prepare(pid, o, tools, feedback=(s.get("feedback") or [])[-1:] and s["feedback"][-1].get("lines"),
                             lessons=L.as_text(les))
@@ -360,7 +365,7 @@ def investigate(s):
                 out["set_aside"] = I.set_aside(pid, oid, rest, "rule unclear and the client's person could not settle it")
         if routed["world"]:
             out["set_aside_world"] = I.set_aside(pid, oid, [v["check_id"] for v in routed["world"]], "stand-in world error (ours)")
-        out["lessons"] = L.learn(res["verdicts"], f"{pid}/{oid}")
+        out["lessons"] = L.learn(res["verdicts"], f"{pid}/{oid}", _client(s))
         out["builder_lines"] = I.builder_lines(routed)
     except Exception as err:  # no investigator answer: the builder gets the judge's plain symptoms, as before
         out["failed"] = str(err)[:300]
